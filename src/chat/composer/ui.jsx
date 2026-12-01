@@ -83,3 +83,7 @@ export function Tween({ tokens, cost }) {
   }, [tokens, cost]);
   return <span className="sn" ref={ref} />;
 }
+
+// A connected model's logo (Ollama's llama) and a short display name: "hf.co/user/Gemma-3-4B_GGUF:latest" -> "Gemma-3-4B"
+export const ConnLogo = ({ c, size = 14 }) => (LOGOS[c.preset] ? <Logo name={c.preset} size={size} color="#fff" /> : <ProvLogo k={c.engine === 'codex' ? 'codex' : 'claude'} size={size} />);
+export const shortModel = (m) => String(m).replace(/^conn:[^/]+\//, '').split('/').pop().replace(/:latest$/, '').replace(/[-_]?GGUF$/i, '');

@@ -8,7 +8,7 @@ import { addSystemCard, registerSender } from './chatStore.js';
 import { makeCmds } from './composer/commands.jsx';
 import AgentTools, { sendOpts } from './composer/AgentTools.jsx';
 import Queue from './composer/Queue.jsx';
-import { Check, Chev, FileIcon, Ico, isImg, fileUrl, fsize, notify, Pop, ProvLogo, SpreaderIcon, Tween, XIcon } from './composer/ui.jsx';
+import { Check, Chev, ConnLogo, FileIcon, Ico, isImg, fileUrl, fsize, notify, Pop, ProvLogo, shortModel, SpreaderIcon, Tween, XIcon } from './composer/ui.jsx';
 import '../styles/composer.css';
 
 const LEADS = [['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'Antigravity'], ['spreader', 'Spreader']];
@@ -157,7 +157,7 @@ export default function Composer() {
     }).catch(() => {});
     return () => { active = false; };
   }, [provider, menu]);
-  const modelOpts = [...(availableModels[provider] || CHAT_MODELS[provider]), ...conns.flatMap((c) => [['', c.name, 1], ...c.models.map((m) => ['conn:' + c.id + '/' + m, m])])];
+  const modelOpts = [...(availableModels[provider] || CHAT_MODELS[provider]), ...conns.flatMap((c) => [['', c.name, 1], ...c.models.map((m) => ['conn:' + c.id + '/' + m, shortModel(m)])])];
   const selModel = info.chatModels?.[provider] || defaultModel;
   if (availableModels[provider] && selModel && !selModel.startsWith('conn:') && !modelOpts.some(([id]) => id === selModel)) {
     modelOpts.unshift(CHAT_MODELS[provider].find(([id]) => id === selModel) || [selModel, selModel]);
@@ -180,6 +180,7 @@ export default function Composer() {
     if (!sid) return;
     setModeState(MODES.some((m) => m[0] === k) ? k : 'edits'); call('chat:mode', sid, k); setMenu(null); focusInput();
   }
+  const connOf = (v) => (String(v).startsWith('conn:') ? conns.find((c) => 'conn:' + c.id + '/' === String(v).slice(0, c.id.length + 6)) : null);
   const pickConn = async (engine, ref) => {
     const models = { ...info.chatModels, [engine]: ref };
     setInfo((i) => ({ ...i, chatModels: models }));
@@ -397,7 +398,7 @@ export default function Composer() {
               {modelOpts.map(([val, lab, hdr], i) => hdr
                 ? <div key={'h' + i} className="mi-hdr">{lab}</div>
                 : <button key={val} className="mi" role="menuitemradio" aria-checked={val === selModel} onClick={() => pickModel(val)}>
-                  <ProvLogo k={provider} /><span>{lab}</span>{val === selModel && <Check />}
+                  {connOf(val) ? <ConnLogo c={connOf(val)} /> : <ProvLogo k={provider} />}<span>{lab}</span>{val === selModel && <Check />}
                 </button>)}
             </Pop>
           )}
@@ -421,7 +422,7 @@ export default function Composer() {
                 const ref = 'conn:' + c.id + '/' + m, on = lead === c.engine && selModel === ref;
                 return (
                   <button key={ref} className="mi" role="menuitemradio" aria-checked={on} onClick={() => { pickConn(c.engine, ref); setMenu(null); focusInput(); }}>
-                    <ProvLogo k={c.engine === 'codex' ? 'codex' : 'claude'} /><span>{m}</span>{on && <Check />}
+                    <ConnLogo c={c} /><span title={m}>{shortModel(m)}</span>{on && <Check />}
                   </button>
                 );
               })])}

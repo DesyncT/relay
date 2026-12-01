@@ -226,7 +226,11 @@ function formatFailureInfo(errText, provider = 'claude') {
 
   const lower = cleanMsg.toLowerCase() + ' ' + String(errText).toLowerCase();
 
-  if (/CLI is not installed|could not be started|spawn .* not found|command not found|is not recognized as an internal/i.test(lower)) {
+  if (/does not support tools|tool use is not supported|doesn.t support tool/i.test(lower)) {
+    title = 'Model cannot use tools';
+    badge = 'amber';
+    action = 'switch';
+  } else if (/CLI is not installed|could not be started|spawn .* not found|command not found|is not recognized as an internal/i.test(lower)) {
     title = 'Install the CLI';
     badge = 'amber';
     action = 'install';
@@ -268,6 +272,7 @@ function formatFailureInfo(errText, provider = 'claude') {
     else if (action === 'install') fix = 'Run codex --version in PowerShell on this PC. Relay needs the Codex CLI. If it already works, set the Codex command in Settings to that CLI and restart Relay to refresh PATH. Otherwise use Install Codex CLI.';
     else if (title === 'Invalid model' && rejectedModel(errText)) fix = `Codex asked for ${rejectedModel(errText)}. If that is not the model you picked, Relay did not choose it: it comes from this PC's Codex setup. Update the CLI (npm i -g @openai/codex@latest), then remove any line naming ${rejectedModel(errText)} from ~/.codex/config.toml (model, review_model, profiles or agent roles), restart Relay and retry in a new chat.`;
     else if (title === 'Invalid model') fix = 'Choose a Codex model available to your account in the chat model picker, then retry. If the CLI is signed into the wrong account, click Sign in again and choose the intended ChatGPT account. Signing in again does not guarantee model access.';
+    else if (title === 'Model cannot use tools') fix = 'Relay agents need a model that can call tools, and this local model cannot (its GGUF has no tool template). Pick a tool-capable Ollama model such as qwen3-coder or gpt-oss from the lead menu, or switch to Claude.';
     else if (title === 'Context limit reached') fix = 'Start a new chat with a shorter task and only the files needed for it.';
     else if (action === 'switch') fix = 'Wait until the limit resets or choose another available provider, then retry.';
   }
