@@ -13,7 +13,9 @@ html.theme-fading *, html.theme-fading *::before, html.theme-fading *::after { t
 .auth-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .auth-dot { color: var(--positive, #4ade80); }
 .conn-row { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); font-size: 13px; margin-bottom: 6px; }
-.conn-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 400px; max-height: 380px; overflow: auto; background: var(--card); border: 1px solid var(--line-strong); border-radius: 12px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+#root .set-sec:has(.conn-menu), #root .set-sec:has(.conn-form) { position: relative; z-index: 30; }
+#root .conn-menu { background-color: #19191b !important; backdrop-filter: none; }
+.conn-menu { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 400px; max-height: 380px; overflow: auto; background: var(--card); border: 1px solid var(--line-strong); border-radius: 12px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 .conn-grp { padding: 8px 12px 4px; font-size: 12px; color: var(--muted); }
 .conn-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .conn-badge.ok { color: var(--positive, #4ade80); }

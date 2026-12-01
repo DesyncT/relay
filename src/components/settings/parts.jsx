@@ -99,6 +99,27 @@ function ConnForm({ p, det, onDone }) {
   );
 }
 
+function HfForm({ onDone }) {
+  const [link, setLink] = useState(''), [err, setErr] = useState(''), [ref, setRef] = useState(''), [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true); setErr('');
+    try { const r = await call('models:hfpull', link); setRef(r.ref); } catch (e) { setErr(errText(e)); }
+    setBusy(false);
+  };
+  return (
+    <motion.div className="conn-form" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease }}>
+      <div className="hint">Downloads a GGUF model from Hugging Face into Ollama. A terminal opens and shows the download.</div>
+      <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://huggingface.co/user/model-GGUF" aria-label="Hugging Face link" />
+      {err && <div className="warn" style={{ marginTop: 0 }}>{err}</div>}
+      {ref && <div className="hint">Downloading {ref}. When it finishes, connect Ollama (Local) and the model appears in the chat model menu.</div>}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" className="b primary" disabled={busy || !link.trim()} onClick={go}>{busy ? 'Starting…' : 'Download'}</button>
+        {ref && <button type="button" className="b" onClick={onDone}>Refresh models</button>}
+      </div>
+    </motion.div>
+  );
+}
+
 function ConnRow({ c, reload }) {
   const [msg, setMsg] = useState(null), [busy, setBusy] = useState(false), [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 4000); return () => clearTimeout(t); }, [armed]);
@@ -153,6 +174,11 @@ export function ConnectedModels({ auth }) {
               {GROUPS.map((g) => (
                 <div key={g}>
                   <div className="conn-grp">{g}</div>
+                  {g === 'Local' && (
+                    <button type="button" className="mi" role="menuitem" onClick={() => { setOpen(false); setForm({ id: 'hf', hf: true, name: 'Hugging Face' }); }}>
+                      <Logo name="generic" /><span style={{ whiteSpace: 'nowrap' }}>Hugging Face model (GGUF)</span><span className="d" style={{ flex: 'none' }}>via Ollama</span>
+                    </button>
+                  )}
                   {d.presets.filter((x) => groupOf(x) === g).map((p) => {
                     const x = d.det.presets?.[p.id] || {};
                     const b = connected.has(p.id) ? <Badge ok>Connected</Badge> : p.local ? (x.running ? <Badge ok>Running</Badge> : <Badge>Not running</Badge>) : x.keyFound ? <Badge ok>Key found</Badge> : null;
@@ -168,7 +194,7 @@ export function ConnectedModels({ auth }) {
           )}
         </AnimatePresence>
       </div>
-      <AnimatePresence>{form && <ConnForm key={form.id} p={form} det={d.det} onDone={load} />}</AnimatePresence>
+      <AnimatePresence>{form && (form.hf ? <HfForm key="hf" onDone={load} /> : <ConnForm key={form.id} p={form} det={d.det} onDone={load} />)}</AnimatePresence>
     </div>
   );
 }

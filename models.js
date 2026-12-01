@@ -147,6 +147,13 @@ function openTerminal(line) {
   else c = spawn('x-terminal-emulator', ['-e', 'sh', '-c', line + '; exec $SHELL'], o);
   c.on('error', () => {}); c.unref();
 }
+// https://huggingface.co/user/repo[/...] or hf.co/user/repo[:quant] -> "user/repo[:quant]" (strictly validated; it reaches a shell line)
+const HF_PART = /^[\w.-]+$/, HF_QUANT = /^[\w.-]+$/;
+function hfRef(link) {
+  const m = String(link || '').trim().match(/^(?:https?:\/\/)?(?:huggingface\.co|hf\.co)\/([^/\s?#]+)\/([^/\s?#:]+)(?::([^\s/?#]+))?/i);
+  if (!m || !HF_PART.test(m[1]) || !HF_PART.test(m[2]) || (m[3] && !HF_QUANT.test(m[3]))) return null;
+  return m[1] + '/' + m[2] + (m[3] ? ':' + m[3] : '');
+}
 function registerAuth(ipc, ctx) {
   const ok = (p) => { if (!AUTH[p]) throw new Error('Unknown provider'); return p; };
   ipc.handle('auth:status', () => authStatus(ctx).catch(() => ({ claude: {}, codex: {}, antigravity: {} })));
@@ -189,6 +196,14 @@ function register(ipc, ctx) {
     if (!c.models.length) throw new Error('Connected, but the endpoint lists no models. Type a model name.');
     conns().push(c); ctx.save();
     return pub(c);
+  });
+  // Hugging Face GGUF repos run through Ollama: `ollama pull hf.co/<user>/<repo>[:quant]` in a visible terminal.
+  ipc.handle('models:hfpull', async (_e, link) => {
+    const ref = hfRef(link);
+    if (!ref) throw new Error('Paste a Hugging Face model link like https://huggingface.co/user/model-GGUF');
+    if (!await has('ollama')) throw new Error('Ollama is not installed. Install it from https://ollama.com, then try again.');
+    openTerminal('ollama pull hf.co/' + ref);
+    return { ref: 'hf.co/' + ref };
   });
   ipc.handle('models:refresh', async (_e, id) => {
     const c = find(id); if (!c) throw new Error('Unknown connection');
