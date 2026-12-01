@@ -148,6 +148,7 @@ export default function Composer() {
   const provider = lead === 'codex' || lead === 'antigravity' ? lead : 'claude';
   const showPickers = !!sid && lead !== 'spreader' && !lead.startsWith('peer:');
   const defaultModel = cfg.routes?.[provider]?.coding?.model || (provider === 'codex' ? 'gpt-6.1-sol' : provider === 'antigravity' ? 'gemini-3.8-flash-low' : 'claude-sonnet-5-5');
+  useEffect(() => { if (menu === 'model') call('models:list').then((c) => setConns(c || [])).catch(() => {}); }, [menu]); // pick up models connected after startup
   useEffect(() => {
     if (provider === 'antigravity' || menu !== 'model') return;
     let active = true;
