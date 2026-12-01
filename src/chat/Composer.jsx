@@ -148,7 +148,7 @@ export default function Composer() {
   const provider = lead === 'codex' || lead === 'antigravity' ? lead : 'claude';
   const showPickers = !!sid && lead !== 'spreader' && !lead.startsWith('peer:');
   const defaultModel = cfg.routes?.[provider]?.coding?.model || (provider === 'codex' ? 'gpt-6.1-sol' : provider === 'antigravity' ? 'gemini-3.8-flash-low' : 'claude-sonnet-5-5');
-  useEffect(() => { if (menu === 'model') call('models:list').then((c) => setConns(c || [])).catch(() => {}); }, [menu]); // pick up models connected after startup
+  useEffect(() => { if (menu === 'model' || menu === 'lead') call('models:list').then((c) => setConns(c || [])).catch(() => {}); }, [menu]); // pick up models connected after startup
   useEffect(() => {
     if (provider === 'antigravity' || menu !== 'model') return;
     let active = true;
@@ -180,6 +180,12 @@ export default function Composer() {
     if (!sid) return;
     setModeState(MODES.some((m) => m[0] === k) ? k : 'edits'); call('chat:mode', sid, k); setMenu(null); focusInput();
   }
+  const pickConn = async (engine, ref) => {
+    const models = { ...info.chatModels, [engine]: ref };
+    setInfo((i) => ({ ...i, chatModels: models }));
+    if (sid) await call('sessions:update', sid, { chatModels: models });
+    await setLead(engine);
+  };
   const pickModel = (val) => { const models = { ...info.chatModels, [provider]: val }; setInfo({ ...info, chatModels: models }); setMenu(null); focusInput(); call('sessions:update', sid, { chatModels: models }); };
   const pickEffort = (val) => { setInfo({ ...info, chatEffort: val }); setMenu(null); focusInput(); call('sessions:update', sid, { chatEffort: val }); };
 
@@ -411,6 +417,14 @@ export default function Composer() {
                   {k === 'spreader' ? <SpreaderIcon /> : <ProvLogo k={k.replace('peer:', '')} />}{n}{k === lead && <Check />}
                 </button>
               ))}
+              {conns.flatMap((c) => [<div key={'h' + c.id} className="mi-hdr">{c.name}</div>, ...c.models.map((m) => {
+                const ref = 'conn:' + c.id + '/' + m, on = lead === c.engine && selModel === ref;
+                return (
+                  <button key={ref} className="mi" role="menuitemradio" aria-checked={on} onClick={() => { pickConn(c.engine, ref); setMenu(null); focusInput(); }}>
+                    <ProvLogo k={c.engine === 'codex' ? 'codex' : 'claude'} /><span>{m}</span>{on && <Check />}
+                  </button>
+                );
+              })])}
             </Pop>
           )}
           {menu === 'mode' && (
