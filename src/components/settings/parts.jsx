@@ -111,10 +111,10 @@ function HfForm({ onDone }) {
       <div className="hint">Downloads a GGUF model from Hugging Face into Ollama. A terminal opens and shows the download.</div>
       <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://huggingface.co/user/model-GGUF" aria-label="Hugging Face link" />
       {err && <div className="warn" style={{ marginTop: 0 }}>{err}</div>}
-      {ref && <div className="hint">Downloading {ref}. When it finishes, connect Ollama (Local) and the model appears in the chat model menu.</div>}
+      {ref && <div className="hint">Downloading {ref}. When the terminal says success, click Add to chat. The model then appears in the chat model menu, under the model picker.</div>}
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" className="b primary" disabled={busy || !link.trim()} onClick={go}>{busy ? 'Starting…' : 'Download'}</button>
-        {ref && <button type="button" className="b" onClick={onDone}>Refresh models</button>}
+        <button type="button" className="b" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { await onDone(); } catch (e) { setErr(errText(e)); setBusy(false); } }}>Add to chat</button>
       </div>
     </motion.div>
   );
@@ -194,7 +194,11 @@ export function ConnectedModels({ auth }) {
           )}
         </AnimatePresence>
       </div>
-      <AnimatePresence>{form && (form.hf ? <HfForm key="hf" onDone={load} /> : <ConnForm key={form.id} p={form} det={d.det} onDone={load} />)}</AnimatePresence>
+      <AnimatePresence>{form && (form.hf ? <HfForm key="hf" onDone={async () => {
+        const c = d.conns.find((x) => x.preset === 'ollama');
+        if (c) await call('models:refresh', c.id); else await call('models:connect', { preset: 'ollama' });
+        await load();
+      }} /> : <ConnForm key={form.id} p={form} det={d.det} onDone={load} />)}</AnimatePresence>
     </div>
   );
 }
