@@ -157,12 +157,17 @@ export default function Composer() {
     }).catch(() => {});
     return () => { active = false; };
   }, [provider, menu]);
-  const modelOpts = [...(availableModels[provider] || CHAT_MODELS[provider]), ...conns.flatMap((c) => [['', c.name, 1], ...c.models.map((m) => ['conn:' + c.id + '/' + m, shortModel(m)])])];
   const selModel = info.chatModels?.[provider] || defaultModel;
+  const connOf = (v) => (String(v).startsWith('conn:') ? conns.find((c) => 'conn:' + c.id + '/' === String(v).slice(0, c.id.length + 6)) : null);
+  const ollama = conns.find((c) => c.preset === 'ollama');
+  const onOllama = !!ollama && (provider === 'claude' || provider === 'codex') && connOf(selModel)?.preset === 'ollama';
+  const connOpts = (list) => list.flatMap((c) => [['', c.name, 1], ...c.models.map((m) => ['conn:' + c.id + '/' + m, shortModel(m)])]);
+  // Ollama is its own provider: its models list alone, and Claude Code or Codex only drives them.
+  const modelOpts = onOllama ? connOpts([ollama]) : [...(availableModels[provider] || CHAT_MODELS[provider]), ...connOpts(conns.filter((c) => c.preset !== 'ollama'))];
   if (availableModels[provider] && selModel && !selModel.startsWith('conn:') && !modelOpts.some(([id]) => id === selModel)) {
     modelOpts.unshift(CHAT_MODELS[provider].find(([id]) => id === selModel) || [selModel, selModel]);
   }
-  const modelLabel = (modelOpts.find(([v]) => v && v === selModel) || [selModel, selModel])[1];
+  const modelLabel = (modelOpts.find(([v]) => v && v === selModel) || [selModel, shortModel(selModel)])[1];
   const effVal = info.chatEffort || 'low', effLabel = (EFFORTS.find(([v]) => v === effVal) || EFFORTS[0])[1];
   const modeRow = MODES.find((m) => m[0] === mode) || MODES[0];
 
@@ -180,13 +185,16 @@ export default function Composer() {
     if (!sid) return;
     setModeState(MODES.some((m) => m[0] === k) ? k : 'edits'); call('chat:mode', sid, k); setMenu(null); focusInput();
   }
-  const connOf = (v) => (String(v).startsWith('conn:') ? conns.find((c) => 'conn:' + c.id + '/' === String(v).slice(0, c.id.length + 6)) : null);
-  const pickConn = async (engine, ref) => {
-    const models = { ...info.chatModels, [engine]: ref };
+  // Moves the chat onto a connected model driven by `engine` (claude | codex), or back to a stock model when ref is null.
+  const useModel = async (engine, ref) => {
+    const models = { ...info.chatModels };
+    for (const e of ['claude', 'codex']) if (connOf(models[e])?.preset === 'ollama') delete models[e];
+    if (ref) models[engine] = ref;
     setInfo((i) => ({ ...i, chatModels: models }));
     if (sid) await call('sessions:update', sid, { chatModels: models });
     await setLead(engine);
   };
+  const ollamaRef = () => ['claude', 'codex'].map((e) => info.chatModels?.[e]).find((v) => connOf(v)?.preset === 'ollama') || 'conn:' + ollama.id + '/' + ollama.models[0];
   const pickModel = (val) => { const models = { ...info.chatModels, [provider]: val }; setInfo({ ...info, chatModels: models }); setMenu(null); focusInput(); call('sessions:update', sid, { chatModels: models }); };
   const pickEffort = (val) => { setInfo({ ...info, chatEffort: val }); setMenu(null); focusInput(); call('sessions:update', sid, { chatEffort: val }); };
 
@@ -395,6 +403,14 @@ export default function Composer() {
           )}
           {menu === 'model' && showPickers && (
             <Pop key="model" id="normalModelMenu" name="model" anchorRef={anchors.model} kb={kb}>
+              {onOllama && <>
+                <div className="mi-hdr">Run with</div>
+                {[['claude', 'Claude Code'], ['codex', 'Codex']].map(([e, n]) => (
+                  <button key={e} className="mi" role="menuitemradio" aria-checked={provider === e} onClick={() => { useModel(e, selModel); setMenu(null); focusInput(); }}>
+                    <ProvLogo k={e} /><span>{n}</span>{provider === e && <Check />}
+                  </button>
+                ))}
+              </>}
               {modelOpts.map(([val, lab, hdr], i) => hdr
                 ? <div key={'h' + i} className="mi-hdr">{lab}</div>
                 : <button key={val} className="mi" role="menuitemradio" aria-checked={val === selModel} onClick={() => pickModel(val)}>
@@ -414,18 +430,15 @@ export default function Composer() {
           {menu === 'lead' && (
             <Pop key="lead" id="leadMenu" name="lead" kb={kb}>
               {availLeads.map(([k, n]) => (
-                <button key={k} className="mi" role="menuitemradio" aria-checked={k === lead} onClick={() => { setLead(k); setMenu(null); focusInput(); }}>
-                  {k === 'spreader' ? <SpreaderIcon /> : <ProvLogo k={k.replace('peer:', '')} />}{n}{k === lead && <Check />}
+                <button key={k} className="mi" role="menuitemradio" aria-checked={k === lead} onClick={() => { if (onOllama && (k === 'claude' || k === 'codex')) useModel(k, null); else setLead(k); setMenu(null); focusInput(); }}>
+                  {k === 'spreader' ? <SpreaderIcon /> : <ProvLogo k={k.replace('peer:', '')} />}{n}{k === lead && !onOllama && <Check />}
                 </button>
               ))}
-              {conns.flatMap((c) => [<div key={'h' + c.id} className="mi-hdr">{c.name}</div>, ...c.models.map((m) => {
-                const ref = 'conn:' + c.id + '/' + m, on = lead === c.engine && selModel === ref;
-                return (
-                  <button key={ref} className="mi" role="menuitemradio" aria-checked={on} onClick={() => { pickConn(c.engine, ref); setMenu(null); focusInput(); }}>
-                    <ConnLogo c={c} /><span title={m}>{shortModel(m)}</span>{on && <Check />}
-                  </button>
-                );
-              })])}
+              {ollama?.models.length > 0 && (
+                <button className="mi" role="menuitemradio" aria-checked={onOllama} onClick={() => { useModel(provider === 'codex' ? 'codex' : 'claude', ollamaRef()); setMenu(null); focusInput(); }}>
+                  <ConnLogo c={ollama} />Ollama{onOllama && <Check />}
+                </button>
+              )}
             </Pop>
           )}
           {menu === 'mode' && (
@@ -496,7 +509,7 @@ export default function Composer() {
             </>
           )}
           <button className="pick" id="leadPick" ref={anchors.lead} data-menu="lead" data-provider={lead} aria-haspopup="menu" aria-expanded={menu === 'lead'} title="Who answers first" onClick={toggle('lead')}>
-            <span className="lead-mark">{lead === 'spreader' ? <SpreaderIcon /> : <ProvLogo k={lead.replace('peer:', '')} />}</span><span>{leadName}</span><Chev />
+            <span className="lead-mark">{onOllama ? <ConnLogo c={ollama} /> : lead === 'spreader' ? <SpreaderIcon /> : <ProvLogo k={lead.replace('peer:', '')} />}</span><span>{onOllama ? 'Ollama' : leadName}</span><Chev />
           </button>
           </div>
           <button className="ib" id="imgBtn" aria-label="Attach an image" onClick={() => fImg.current.click()}>

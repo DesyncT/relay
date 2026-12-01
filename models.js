@@ -65,8 +65,13 @@ async function listModels(c) {
 }
 
 // How to run `model` on connection `c`: { engine, args, env }. Args replace the routed -m/--model args entirely.
-function spec(c, model) {
-  const key = keyOf(c);
+// Ollama speaks both APIs, so the chat picks which CLI drives it: runner 'claude' (Anthropic API, root URL) or 'codex' (Responses API, /v1).
+function spec(c, model, runner) {
+  if (c.preset === 'ollama' && (runner === 'claude' || runner === 'codex')) {
+    const root = trim(c.baseUrl).replace(/\/v1$/, '');
+    c = { ...c, engine: runner, baseUrl: runner === 'claude' ? root : root + '/v1' };
+  }
+  const key = keyOf(c) || (c.preset === 'ollama' && c.engine === 'claude' ? 'ollama' : '');
   if (c.engine === 'claude') {
     const env = { ANTHROPIC_BASE_URL: trim(c.baseUrl), ANTHROPIC_DEFAULT_HAIKU_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model };
     if (c.preset !== 'anthropic') env.ANTHROPIC_API_KEY = ''; // never hand the user's own Anthropic key to a third-party endpoint
@@ -214,10 +219,10 @@ function register(ipc, ctx) {
 }
 
 // `conn:<id>/<model>` -> { conn, model, ...spec } or null if unknown
-function resolve(settings, ref) {
+function resolve(settings, ref, runner) {
   if (!isConn(ref)) return null;
   const r = parseRef(ref), conn = r && (settings.connections || []).find((c) => c.id === r.id);
-  return conn && SAFE_MODEL.test(r.model) ? { conn, model: r.model, ...spec(conn, r.model) } : null;
+  return conn && SAFE_MODEL.test(r.model) ? { conn, model: r.model, ...spec(conn, r.model, runner) } : null;
 }
 
 module.exports = { cliInstalled, requireCli, authStatus, PRESETS, register, resolve, dropModel, isConn, detect, listModels, spec, pub };

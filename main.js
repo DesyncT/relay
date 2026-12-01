@@ -432,9 +432,9 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
       const routes = { [prov]: { [phase]: { model, effort } } };
       rd.extra = argsFor(prov, phase, routes, settings[prov + 'Args']);
       rd.meta = resolved(prov, phase, routes, settings[prov + 'Args']);
-      cm = models.resolve(settings, model);
+      cm = models.resolve(settings, model, prov);
       if (cm) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // connected model: runs on its connection's engine
-    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov]))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
+    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov], prov))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
     if (c.routeOverride) {
       const route = { model:c.routeOverride.model, effort:c.routeOverride.effort };
       rd.extra = argsFor(prov, phase, { [prov]: { [phase]: route } }, settings[prov + 'Args']);
