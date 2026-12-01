@@ -161,6 +161,7 @@ export default function Composer() {
   const connOf = (v) => (String(v).startsWith('conn:') ? conns.find((c) => 'conn:' + c.id + '/' === String(v).slice(0, c.id.length + 6)) : null);
   const ollama = conns.find((c) => c.preset === 'ollama');
   const onOllama = !!ollama && (provider === 'claude' || provider === 'codex') && connOf(selModel)?.preset === 'ollama';
+  const chatOnly = onOllama && !!info.chatModels?.ollamaChat;
   const connOpts = (list) => list.flatMap((c) => [['', c.name, 1], ...c.models.map((m) => ['conn:' + c.id + '/' + m, shortModel(m)])]);
   // Ollama is its own provider: its models list alone, and Claude Code or Codex only drives them.
   const modelOpts = onOllama ? connOpts([ollama]) : [...(availableModels[provider] || CHAT_MODELS[provider]), ...connOpts(conns.filter((c) => c.preset !== 'ollama'))];
@@ -186,12 +187,14 @@ export default function Composer() {
     setModeState(MODES.some((m) => m[0] === k) ? k : 'edits'); call('chat:mode', sid, k); setMenu(null); focusInput();
   }
   // Moves the chat onto a connected model driven by `engine` (claude | codex), or back to a stock model when ref is null.
-  const useModel = async (engine, ref) => {
+  const useModel = async (engine, ref, chatOnly = false) => {
     const models = { ...info.chatModels };
     for (const e of ['claude', 'codex']) if (connOf(models[e])?.preset === 'ollama') delete models[e];
-    if (ref) models[engine] = ref;
+    delete models.ollamaChat;
+    if (ref) { models[engine] = ref; if (chatOnly) models.ollamaChat = true; }
+    const patch = { claude: models.claude ?? null, codex: models.codex ?? null, ollamaChat: models.ollamaChat ?? null }; // null clears a key in the saved session
     setInfo((i) => ({ ...i, chatModels: models }));
-    if (sid) await call('sessions:update', sid, { chatModels: models });
+    if (sid) await call('sessions:update', sid, { chatModels: { ...models, ...patch } });
     await setLead(engine);
   };
   const ollamaRef = () => ['claude', 'codex'].map((e) => info.chatModels?.[e]).find((v) => connOf(v)?.preset === 'ollama') || 'conn:' + ollama.id + '/' + ollama.models[0];
@@ -405,11 +408,14 @@ export default function Composer() {
             <Pop key="model" id="normalModelMenu" name="model" anchorRef={anchors.model} kb={kb}>
               {onOllama && <>
                 <div className="mi-hdr">Run with</div>
-                {[['claude', 'Claude Code'], ['codex', 'Codex']].map(([e, n]) => (
-                  <button key={e} className="mi" role="menuitemradio" aria-checked={provider === e} onClick={() => { useModel(e, selModel); setMenu(null); focusInput(); }}>
-                    <ProvLogo k={e} /><span>{n}</span>{provider === e && <Check />}
-                  </button>
-                ))}
+                {[['claude', 'Claude Code'], ['codex', 'Codex'], ['chat', 'Chat only (no tools)']].map(([e, n]) => {
+                  const on = e === 'chat' ? chatOnly : !chatOnly && provider === e;
+                  return (
+                    <button key={e} className="mi" role="menuitemradio" aria-checked={on} onClick={() => { useModel(e === 'chat' ? provider : e, selModel, e === 'chat'); setMenu(null); focusInput(); }}>
+                      {e === 'chat' ? <ConnLogo c={ollama} /> : <ProvLogo k={e} />}<span>{n}</span>{on && <Check />}
+                    </button>
+                  );
+                })}
               </>}
               {modelOpts.map(([val, lab, hdr], i) => hdr
                 ? <div key={'h' + i} className="mi-hdr">{lab}</div>
@@ -435,7 +441,7 @@ export default function Composer() {
                 </button>
               ))}
               {ollama?.models.length > 0 && (
-                <button className="mi" role="menuitemradio" aria-checked={onOllama} onClick={() => { useModel(provider === 'codex' ? 'codex' : 'claude', ollamaRef()); setMenu(null); focusInput(); }}>
+                <button className="mi" role="menuitemradio" aria-checked={onOllama} onClick={() => { useModel(provider === 'codex' ? 'codex' : 'claude', ollamaRef(), !!info.chatModels?.ollamaChat); setMenu(null); focusInput(); }}>
                   <ConnLogo c={ollama} />Ollama{onOllama && <Check />}
                 </button>
               )}

@@ -300,6 +300,30 @@ function codexRun(prompt, images, c = {}) {
   }).finally(() => setStatus('codex', null));
 }
 
+// Chat-only Ollama: no CLI and no tools, so models without tool support (many GGUFs) still answer. Talks to Ollama's native /api/chat.
+async function ollamaChat(prompt, c = {}) {
+  const cm = c.conn, ac = new AbortController(), id = nextId++, seat = c.seat || 'claude';
+  procs.set(id, { id, label: 'ollama (chat)', child: { pid: 0 }, abort: () => ac.abort(), started: Date.now(), sid: c.sid, sub: c.sub, tag: c.tag });
+  const setStatus = (st) => !c.quiet && setStatusFor(c.sid, seat, st, c.route?.meta);
+  setStatus('thinking');
+  try {
+    const base = String(cm.conn.baseUrl).replace(/\/+$/, '').replace(/\/v1$/, '');
+    const r = await fetch(base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ model: cm.model, stream: true, messages: [{ role: 'user', content: prompt }] }) });
+    if (!r.ok) throw new Error(cleanErrorMessage(`Ollama ${r.status}: ${(await r.text()).slice(0, 300)}`, 'ollama'));
+    let text = '', buf = '', inp = 0, out = 0, err = '';
+    const dec = new TextDecoder();
+    const eat = (line) => { if (!line.trim()) return; const j = json(line); if (j.error) err = String(j.error); const m = j.message; if (m?.content) { text += m.content; setStatus('typing'); } if (j.done) { inp = j.prompt_eval_count || 0; out = j.eval_count || 0; } };
+    for await (const chunk of r.body) { buf += dec.decode(chunk, { stream: true }); const lines = buf.split(String.fromCharCode(10)); buf = lines.pop(); lines.forEach(eat); }
+    eat(buf);
+    text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (!text) throw new Error(cleanErrorMessage(err || 'No message returned from ' + cm.model, 'ollama'));
+    return { text, said: [text], usage: mkUsage(cm.model, inp, 0, out, 0), activity: [], skills: [] };
+  } catch (e) {
+    if (ac.signal.aborted) throw Object.assign(new Error('Stopped'), { cancelled: true });
+    throw e;
+  } finally { procs.delete(id); setStatus(null); }
+}
+
 let proxyProcess = null;
 function findProxyScript() {
   const npxCache = path.join(process.env.LOCALAPPDATA || '', 'npm-cache', '_npx');
@@ -392,6 +416,7 @@ codexRun = async (prompt, images, c = {}) => {
   return tracked('codex', c.sid, await runCodex(prompt, images, c));
 };
 const PROV = {
+  'ollama-chat': (p, _t, c) => ollamaChat(p, c),
   claude: (p, _t, c) => c.sub ? claudeRun('claude (sub)', 'claude:sub', p, c) : claudeRun('claude (chat)', c.seat || 'claude', p, c),
   codex: (p, trigger, c) => codexRun(p, (trigger?.attachments || []).filter((a) => IMG_EXT.test(a.name)), c),
   antigravity: async (p, _t, c) => {
@@ -432,9 +457,9 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
       const routes = { [prov]: { [phase]: { model, effort } } };
       rd.extra = argsFor(prov, phase, routes, settings[prov + 'Args']);
       rd.meta = resolved(prov, phase, routes, settings[prov + 'Args']);
-      cm = models.resolve(settings, model, prov);
+      cm = models.resolve(settings, model, session?.chatModels?.ollamaChat && own ? 'chat' : prov);
       if (cm) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // connected model: runs on its connection's engine
-    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov], prov))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
+    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov], sessOf(sid)?.chatModels?.ollamaChat ? 'chat' : prov))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
     if (c.routeOverride) {
       const route = { model:c.routeOverride.model, effort:c.routeOverride.effort };
       rd.extra = argsFor(prov, phase, { [prov]: { [phase]: route } }, settings[prov + 'Args']);
@@ -1552,6 +1577,7 @@ ipcMain.handle('agents:run', async (_e, name, task) => {
 ipcMain.handle('procs:list', procList);
 function killProc(p, cancelled = false) {
   if (cancelled) p.cancelled = true;
+  if (p.abort) return p.abort();
   // shell:true spawns cmd.exe on Windows; kill the whole tree or the agent keeps running
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(p.child.pid), '/T', '/F']);
   else p.child.kill();

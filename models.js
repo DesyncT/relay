@@ -67,6 +67,7 @@ async function listModels(c) {
 // How to run `model` on connection `c`: { engine, args, env }. Args replace the routed -m/--model args entirely.
 // Ollama speaks both APIs, so the chat picks which CLI drives it: runner 'claude' (Anthropic API, root URL) or 'codex' (Responses API, /v1).
 function spec(c, model, runner) {
+  if (c.preset === 'ollama' && runner === 'chat') return { engine: 'ollama-chat', args: [], env: {} };
   if (c.preset === 'ollama' && (runner === 'claude' || runner === 'codex')) {
     const root = trim(c.baseUrl).replace(/\/v1$/, '');
     c = { ...c, engine: runner, baseUrl: runner === 'claude' ? root : root + '/v1' };
