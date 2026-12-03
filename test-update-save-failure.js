@@ -1,0 +1,10 @@
+﻿const fs=require('fs'),vm=require('vm'),assert=require('assert'),{EventEmitter}=require('events');
+const main=fs.readFileSync(require.resolve('./main'),'utf8'),updater=fs.readFileSync(require.resolve('./updater'),'utf8');
+const state={lanes:{codex:{busy:true}},restartBy:null};
+const context=vm.createContext({quitting:false,restoringSessions:false,AGENT_NAMES:['codex'],RT:()=>state,rts:new Map([['chat',state]]),store:{listSessions:()=>[{id:'chat'}],updateSession:()=>{throw new Error('ENOSPC: cannot save chat')}},path:require('path'),cwdFor:()=>__dirname,__dirname});
+vm.runInContext(main.slice(main.indexOf('function saveResume(sid'),main.indexOf('function restartRelay(')),context);
+const handlers={},u=new EventEmitter();let installs=0;
+u.quitAndInstall=()=>installs++;u.checkForUpdates=async()=>{};
+const env={module:{exports:{}},require:n=>n==='electron'?{app:{isPackaged:true,getVersion:()=> '0.1.95'}}:n==='electron-updater'?{autoUpdater:u}:require(n),setTimeout:()=>({unref(){}}),setInterval:()=>({unref(){}}),Date};
+vm.runInNewContext(updater,env);env.module.exports.init({ipcMain:{handle:(ch,fn)=>handlers[ch]=fn},send(){},prepareInstall:()=>vm.runInContext("saveAllResume('you',true)",context),cancelInstall:()=>context.quitting=false});
+(async()=>{u.emit('update-downloaded',{version:'0.1.96'});const r=await handlers['update:install']();assert.strictEqual(r,false,'failed chat save aborts installation');assert.strictEqual(installs,0,'installer never invoked');assert.strictEqual(context.quitting,false,'normal operation restored');assert.match(handlers['update:get']().error,/ENOSPC/);console.log('ok integrated update preparation rejects chat persistence failure')})().catch(e=>{console.error(e);process.exitCode=1});

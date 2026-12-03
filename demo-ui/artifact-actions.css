@@ -1,0 +1,6 @@
+/* Artifact actions share Relay's existing typography, controls and theme tokens. */
+.card .ph { flex-wrap: wrap; height: auto; min-height: 38px; }
+.card .ph .tt { min-width: 64px; }
+.card .artifact-delete { color: var(--negative); min-height: 28px; }
+.card .artifact-delete:hover { background: var(--select); }
+.card .artifact-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

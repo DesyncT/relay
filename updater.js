@@ -1,39 +1,36 @@
-// Auto-update via electron-updater (GitHub Releases). Only active in the packaged app.
+﻿// GitHub Releases via electron-updater. Development copies never install over source.
 const { app } = require('electron');
-const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
-
-// Relay is closed during the silent install, so a small window of its own shows progress (update-splash.ps1)
-function splash(version) {
-  if (process.platform !== 'win32') return;
-  try {
-    const ps1 = path.join(os.tmpdir(), 'relay-update-splash.ps1'); // copied out: the app folder is replaced mid-install
-    fs.writeFileSync(ps1, fs.readFileSync(path.join(__dirname, 'update-splash.ps1')));
-    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-WindowStyle', 'Hidden', '-File', ps1, '-OldPid', String(process.pid), '-Version', String(version || '')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  } catch {}
-}
-
-function init({ ipcMain, send, prepareInstall }) {
-  let st = { state: 'idle', version: null, percent: 0, error: null, notes: '', date: null, speed: 0, total: 0, checkedAt: 0 };
-  const set = (p) => { st = { ...st, ...p }; send('update:state', st); };
-  ipcMain.handle('update:get', () => ({ ...st, current: app.getVersion(), packaged: app.isPackaged }));
-  if (!app.isPackaged) { ipcMain.handle('update:check', () => {}); ipcMain.handle('update:install', () => {}); return; }
-
+function init({ ipcMain, send = () => {}, prepareInstall, cancelInstall }) {
+  let st = { state:'idle', current:app.getVersion(), packaged:!!app.isPackaged, version:null, percent:0, error:null, checkedAt:0 };
+  const set = patch => { st={...st,...patch}; send('update:state',st); return {...st}; };
+  ipcMain.handle('update:get',()=>({...st}));
+  if (!app.isPackaged) { ipcMain.handle('update:check',()=>({...st})); ipcMain.handle('update:install',()=>false); return; }
   const { autoUpdater } = require('electron-updater');
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('checking-for-update', () => set({ state: 'checking', error: null }));
-  const info = (i) => ({ version: i.version, date: i.releaseDate || null, notes: Array.isArray(i.releaseNotes) ? i.releaseNotes.map((n) => n.note).join('\n') : i.releaseNotes || '' });
-  autoUpdater.on('update-available', (i) => set({ state: 'downloading', ...info(i), percent: 0, checkedAt: Date.now() }));
-  autoUpdater.on('update-not-available', () => set({ state: 'none', checkedAt: Date.now() }));
-  autoUpdater.on('download-progress', (p) => set({ state: 'downloading', percent: Math.round(p.percent), speed: p.bytesPerSecond, total: p.total }));
-  autoUpdater.on('update-downloaded', (i) => set({ state: 'ready', ...info(i), percent: 100 }));
-  autoUpdater.on('error', (e) => set({ state: 'error', error: String(e?.message || e).slice(0, 200), checkedAt: Date.now() }));
-
-  const check = () => { if (st.state === 'downloading' || st.state === 'ready') return; autoUpdater.checkForUpdates().catch(() => {}); };
-  ipcMain.handle('update:check', check);
-  // silent: no setup wizard, Relay reopens on its own; prepareInstall saves chat resume state first
-  ipcMain.handle('update:install', () => { prepareInstall?.(); splash(st.version); autoUpdater.quitAndInstall(true, true); });
-  setTimeout(check, 5000);
-  setInterval(check, 30 * 60 * 1000);
+  autoUpdater.autoDownload=true;
+  autoUpdater.autoInstallOnAppQuit=false;
+  autoUpdater.allowPrerelease=false;
+  autoUpdater.allowDowngrade=false;
+  const info=i=>({version:i.version,notes:(Array.isArray(i.releaseNotes)?i.releaseNotes.map(n=>n.note).join('\n'):i.releaseNotes||'').slice(0,4000)});
+  const failed=e=>{ const installing=st.state==='installing'; if(installing)cancelInstall?.(); return set({state:st.state==='ready'?'ready':'error',error:String(e?.message||e).slice(0,300),checkedAt:Date.now()}); };
+  autoUpdater.on('checking-for-update',()=>{if(st.state!=='ready'&&st.state!=='installing')set({state:'checking',error:null});});
+  autoUpdater.on('update-available',i=>set({state:'downloading',...info(i),percent:0,error:null,checkedAt:Date.now()}));
+  autoUpdater.on('update-not-available',()=>{if(st.state!=='ready'&&st.state!=='installing')set({state:'none',error:null,checkedAt:Date.now()});});
+  autoUpdater.on('download-progress',p=>set({state:'downloading',percent:Math.round(Math.max(0,Math.min(100,p.percent||0)))}));
+  autoUpdater.on('update-downloaded',i=>set({state:'ready',...info(i),percent:100,error:null}));
+  autoUpdater.on('error',failed);
+  let checking=false;
+  const check=async()=>{
+    if(checking||['checking','downloading','ready','installing'].includes(st.state))return {...st};
+    checking=true;
+    try{await autoUpdater.checkForUpdates();}catch(e){failed(e);}finally{checking=false;}
+    return {...st};
+  };
+  ipcMain.handle('update:check',check);
+  ipcMain.handle('update:install',async()=>{
+    if(st.state!=='ready')return false;
+    set({state:'installing',error:null});
+    try{await prepareInstall?.();autoUpdater.quitAndInstall(true,true);return true;}catch(e){failed(e);return false;}
+  });
+  const first=setTimeout(check,5000),periodic=setInterval(check,30*60*1000);first.unref?.();periodic.unref?.();
 }
-module.exports = { init };
+module.exports={init};

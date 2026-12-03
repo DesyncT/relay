@@ -65,14 +65,8 @@ async function listModels(c) {
 }
 
 // How to run `model` on connection `c`: { engine, args, env }. Args replace the routed -m/--model args entirely.
-// Ollama speaks both APIs, so the chat picks which CLI drives it: runner 'claude' (Anthropic API, root URL) or 'codex' (Responses API, /v1).
-function spec(c, model, runner) {
-  if (c.preset === 'ollama' && runner === 'chat') return { engine: 'ollama-chat', args: [], env: {} };
-  if (c.preset === 'ollama' && (runner === 'claude' || runner === 'codex')) {
-    const root = trim(c.baseUrl).replace(/\/v1$/, '');
-    c = { ...c, engine: runner, baseUrl: runner === 'claude' ? root : root + '/v1' };
-  }
-  const key = keyOf(c) || (c.preset === 'ollama' && c.engine === 'claude' ? 'ollama' : '');
+function spec(c, model) {
+  const key = keyOf(c);
   if (c.engine === 'claude') {
     const env = { ANTHROPIC_BASE_URL: trim(c.baseUrl), ANTHROPIC_DEFAULT_HAIKU_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model };
     if (c.preset !== 'anthropic') env.ANTHROPIC_API_KEY = ''; // never hand the user's own Anthropic key to a third-party endpoint
@@ -153,13 +147,6 @@ function openTerminal(line) {
   else c = spawn('x-terminal-emulator', ['-e', 'sh', '-c', line + '; exec $SHELL'], o);
   c.on('error', () => {}); c.unref();
 }
-// https://huggingface.co/user/repo[/...] or hf.co/user/repo[:quant] -> "user/repo[:quant]" (strictly validated; it reaches a shell line)
-const HF_PART = /^[\w.-]+$/, HF_QUANT = /^[\w.-]+$/;
-function hfRef(link) {
-  const m = String(link || '').trim().match(/^(?:https?:\/\/)?(?:huggingface\.co|hf\.co)\/([^/\s?#]+)\/([^/\s?#:]+)(?::([^\s/?#]+))?/i);
-  if (!m || !HF_PART.test(m[1]) || !HF_PART.test(m[2]) || (m[3] && !HF_QUANT.test(m[3]))) return null;
-  return m[1] + '/' + m[2] + (m[3] ? ':' + m[3] : '');
-}
 function registerAuth(ipc, ctx) {
   const ok = (p) => { if (!AUTH[p]) throw new Error('Unknown provider'); return p; };
   ipc.handle('auth:status', () => authStatus(ctx).catch(() => ({ claude: {}, codex: {}, antigravity: {} })));
@@ -170,18 +157,6 @@ function registerAuth(ipc, ctx) {
 
 // ctx: { get: () => settings, save: () => void, cmds: () => ({claude, codex, antigravity}) }
 function register(ipc, ctx) {
-  const requests = new Map();
-  ipc.handle('models:available', (_event, provider) => {
-    const { readCodexModels, readClaudeModels } = require('./account-usage');
-    const read = provider === 'codex' ? readCodexModels : provider === 'claude' ? readClaudeModels : null;
-    if (!read) return null;
-    const command = cliName(ctx, provider);
-    const key = JSON.stringify([provider, command]);
-    if (!requests.has(key)) {
-      requests.set(key, read(command).finally(() => requests.delete(key)));
-    }
-    return requests.get(key);
-  });
   const conns = () => (ctx.get().connections ||= []);
   const find = (id) => conns().find((c) => c.id === id);
   registerAuth(ipc, ctx);
@@ -203,14 +178,6 @@ function register(ipc, ctx) {
     conns().push(c); ctx.save();
     return pub(c);
   });
-  // Hugging Face GGUF repos run through Ollama: `ollama pull hf.co/<user>/<repo>[:quant]` in a visible terminal.
-  ipc.handle('models:hfpull', async (_e, link) => {
-    const ref = hfRef(link);
-    if (!ref) throw new Error('Paste a Hugging Face model link like https://huggingface.co/user/model-GGUF');
-    if (!await has('ollama')) throw new Error('Ollama is not installed. Install it from https://ollama.com, then try again.');
-    openTerminal('ollama pull hf.co/' + ref);
-    return { ref: 'hf.co/' + ref };
-  });
   ipc.handle('models:refresh', async (_e, id) => {
     const c = find(id); if (!c) throw new Error('Unknown connection');
     c.models = await listModels(c); ctx.save();
@@ -220,10 +187,10 @@ function register(ipc, ctx) {
 }
 
 // `conn:<id>/<model>` -> { conn, model, ...spec } or null if unknown
-function resolve(settings, ref, runner) {
+function resolve(settings, ref) {
   if (!isConn(ref)) return null;
   const r = parseRef(ref), conn = r && (settings.connections || []).find((c) => c.id === r.id);
-  return conn && SAFE_MODEL.test(r.model) ? { conn, model: r.model, ...spec(conn, r.model, runner) } : null;
+  return conn && SAFE_MODEL.test(r.model) ? { conn, model: r.model, ...spec(conn, r.model) } : null;
 }
 
 module.exports = { cliInstalled, requireCli, authStatus, PRESETS, register, resolve, dropModel, isConn, detect, listModels, spec, pub };

@@ -1,0 +1,53 @@
+// Discord settings check: node demo-ui/check-discord-settings.js
+// Pure helpers run in Node; the section runs in a real Relay window on temp data with Discord/GitHub channels stubbed (nothing touches Discord).
+const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+global.window = {}; require('./discord-settings.js'); const D = window.RelayDiscord;
+assert(D.validAppId('12345678901234567') && D.validAppId('1'.repeat(20)) && !D.validAppId('1'.repeat(16)) && !D.validAppId('1'.repeat(21)) && !D.validAppId('12a45678901234567') && !D.validAppId(''), 'Application ID is 17 to 20 digits');
+assert(D.validGithub('') && D.validGithub('https://github.com/o/r') && !D.validGithub('http://github.com/o/r') && !D.validGithub('https://evil.com/o/r') && !D.validGithub('javascript:alert(1)'), 'GitHub URL is empty or https github.com');
+const raw = { project: 'My Project', title: 'SECRET CHAT TITLE', tokens: 1234, working: 2, total: 5, status: 'SECRET CHAT TITLE' };
+assert(!JSON.stringify(D.snapshot(raw, {})).includes('SECRET'), 'snapshot never carries a chat title'); assert.strictEqual(D.snapshot(raw, {}).project, 'My Project'); assert.strictEqual(D.snapshot(raw, { discordHideProject: true }).project, null, 'Hide project names hides the name');
+assert.deepStrictEqual(Object.keys(D.snapshot(raw, {})).sort(), ['project', 'status', 'tokens', 'total', 'working']); console.log('ok helpers: Application ID, GitHub URL, snapshot without chat titles');
+
+const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-dc-')), project = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-dc-p-')), port = 10100 + Math.floor(Math.random() * 400);
+fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({discordOn:false,discordAppId:'111111111111111111',githubUrl:'https://github.com/old/old'}));
+const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { stdio: 'ignore', env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
+const sleep = ms => new Promise(r => setTimeout(r, ms)); let ws, seq = 0; const pending = new Map();
+const cdp = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq, t = setTimeout(() => { pending.delete(id); reject(new Error('Timeout: ' + method)); }, 10000); pending.set(id, [r => { clearTimeout(t); resolve(r); }, e => { clearTimeout(t); reject(e); }]); ws.send(JSON.stringify({ id, method, params })); });
+async function ev(expression) { const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description || 'Evaluation failed') + ' in: ' + expression.slice(0, 120)); return r.result.value; }
+async function until(expr, what) { for (let i = 0; i < 80; i++) { if (await ev(expr).catch(() => false)) return; await sleep(100); } throw new Error('Timed out: ' + what); }
+const audit = `(()=>{const out=[],pane=document.querySelector('#settingsview .stpane');if(document.documentElement.scrollWidth>innerWidth+1)out.push('page scrolls horizontally');if(pane&&pane.scrollWidth>pane.clientWidth+1)out.push('pane scrolls horizontally');
+ const els=[...document.querySelectorAll('#settingsview .stbox[data-sec=discord] :is(label,input,button,.sthelp,.sterr,.ststatus)')].filter(e=>e.offsetWidth&&e.offsetHeight),p0=pane.getBoundingClientRect();
+ const R=e=>{const r=e.getBoundingClientRect();return{left:r.left,right:r.right,top:Math.max(r.top,p0.top),bottom:Math.min(r.bottom,p0.bottom)}};
+ for(let i=0;i<els.length;i++)for(let j=i+1;j<els.length;j++){const a=els[i],b=els[j];if(a.contains(b)||b.contains(a))continue;const p=R(a),q=R(b);if(Math.min(p.right,q.right)-Math.max(p.left,q.left)>2&&Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>2)out.push('overlap '+(a.id||a.className||a.tagName)+' / '+(b.id||b.className||b.tagName))}return out})()`;
+(async () => {
+  let target; for (let i = 0; i < 80 && !target; i++) { try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /demo-ui/.test(t.url)); } catch {} if (!target) await sleep(100); }
+  assert(target, 'renderer started'); ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
+  ws.onmessage = m => { const d = JSON.parse(m.data); if (pending.has(d.id)) { const [ok, fail] = pending.get(d.id); pending.delete(d.id); d.error ? fail(new Error(d.error.message)) : ok(d.result); } };
+  await cdp('Page.enable'); await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }); await until("document.querySelector('#gear')&&window.RelayDiscord&&typeof call==='function'", 'app'); await sleep(600);
+  await ev("document.querySelector('#emptyb').click()"); await until('panes.size===1','temporary project');
+  assert.deepStrictEqual(await ev("call('settings:get').then(s=>({discordAppId:s.discordAppId,githubUrl:s.githubUrl}))"), {discordAppId:'1577982107362525235',githubUrl:'https://github.com/DesyncT/relay'}, 'fixed connection values replace saved overrides');
+  await ev("call('settings:save',{discordAppId:'222222222222222222',githubUrl:'https://github.com/other/other'})");
+  assert.deepStrictEqual(await ev("call('settings:get').then(s=>({discordAppId:s.discordAppId,githubUrl:s.githubUrl}))"), {discordAppId:'1577982107362525235',githubUrl:'https://github.com/DesyncT/relay'}, 'settings save cannot override connection values');
+  assert.strictEqual(await ev("call('github:url')"),'https://github.com/DesyncT/relay','GitHub action uses the fixed repository');
+  const ghBtn = await ev("(()=>{const b=document.querySelector('#rail [data-act=github]');return b?JSON.stringify({d:b.disabled,tip:b.dataset.tip}):null})()"); assert(ghBtn, 'GitHub button is in the rail'); const gh = JSON.parse(ghBtn);
+  assert(gh.d ? /no GitHub link/.test(gh.tip) : true, 'with no link the button is greyed out with the reason'); console.log('ok GitHub button present (' + (gh.d ? 'disabled: ' + gh.tip : 'enabled') + ')');
+  await ev("window.sent=[];window.__call=call;call=(ch,...a)=>{if(/^(discord:state|github:open)$/.test(ch)){sent.push([ch,...a]);return Promise.resolve(true)}if(ch==='github:url')return Promise.resolve(null);if(ch==='settings:save')sent.push([ch,...a]);return __call(ch,...a)};true");
+  await sleep(300); for (let i = 0; i < 5; i++) { await ev("document.querySelector('#gear').click()"); if (await ev("!!document.querySelector('#settingsview:not([hidden])')")) break; await sleep(800); }
+  await until("document.querySelector('#settingsview .stnav [data-sec=discord]')", 'Discord nav'); await ev("document.querySelector('#settingsview .stnav [data-sec=discord]').click()"); await until("document.querySelector('.stbox[data-sec=discord] #dc-discordOn')&&document.querySelector('#dc-discordAppId').value!==undefined", 'Discord section'); await sleep(300);
+  assert.strictEqual(await ev("document.querySelectorAll('.stbox[data-sec=discord] .stswitch').length"), 6, 'six switches'); assert.strictEqual(await ev("document.querySelector('#dc-discordOn').getAttribute('aria-checked')"), 'false', 'saved off preference is respected');
+  assert.strictEqual(await ev("sent.filter(s=>s[0]==='settings:save').length"), 0, 'opening the section saves nothing');
+  await ev("document.querySelector('#dc-discordTokens').click()"); await until("sent.some(s=>s[0]==='settings:save')", 'switch saved'); assert.deepStrictEqual(await ev("sent.filter(s=>s[0]==='settings:save').map(s=>s[1])"), [{ discordTokens: true }], 'a switch saves only its own key');
+  await ev("document.querySelector('#dc-discordTokens').click()"); await sleep(300);
+  assert.strictEqual(await ev("document.querySelector('#dc-discordAppId').value"),'1577982107362525235');
+  assert.strictEqual(await ev("document.querySelector('#dc-githubUrl').value"),'https://github.com/DesyncT/relay');
+  assert(await ev("['discordAppId','githubUrl'].every(k=>document.querySelector('#dc-'+k).readOnly)"),'connection values are read-only');
+  assert.strictEqual(await ev("document.querySelectorAll('.stbox[data-sec=discord] button[data-key=discordAppId],.stbox[data-sec=discord] button[data-key=githubUrl]').length"),0,'no connection Save buttons');
+  console.log('ok section: fixed connections, read-only values, six working switches, backend override protection');
+  // publisher: nothing while off; never a chat title; names hidden on request
+  await ev("sent.length=0;window.__cfg={discordOn:false};window.__pub=[];RelayDiscord.start({call:(ch,...a)=>ch==='settings:get'?Promise.resolve(__cfg):(__pub.push([ch,...a]),Promise.resolve(true)),info:async()=>({project:'Alpha',title:'SECRET TITLE',tokens:42,working:1,total:3,status:'Working'})})"); await sleep(400);
+  assert.strictEqual(await ev("__pub.length"), 0, 'nothing is sent while the switch is off');
+  await ev("__cfg={discordOn:true};RelayDiscord.publish(true)"); await until("__pub.length===1", 'state sent'); assert.deepStrictEqual(await ev("__pub[0]"), ['discord:state', { project: 'Alpha', tokens: 42, working: 1, total: 3, status: 'Working' }]); assert(!(await ev("JSON.stringify(__pub)")).includes('SECRET'), 'no chat title is sent');
+  await ev("__cfg={discordOn:true,discordHideProject:true};RelayDiscord.publish(true)"); await until("__pub.length===2", 'hidden-name state'); assert.strictEqual(await ev("__pub[1][1].project"), null, 'Hide project names hides the name'); await ev("__cfg={discordOn:false};RelayDiscord.start({call:()=>Promise.resolve({}),info:async()=>({})})");
+  console.log('ok publisher: silent when off, no chat title, project name hidden on request');
+  for (const [w, h] of [[1280, 800], [760, 844]]) { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(400); await ev("document.querySelector('#settingsview .stpane').scrollTop=0"); const bad = await ev(audit); assert.deepStrictEqual(bad, [], `${w}x${h}: ${bad.join('; ')}`); await ev("document.querySelector('.stbox[data-sec=discord] .stgroup:last-child').scrollIntoView({block:'center'})"); const png=await cdp('Page.captureScreenshot');fs.writeFileSync(path.join(data,`discord-fixed-${w}.png`),Buffer.from(png.data,'base64')); console.log(`ok ${w}x${h}: Discord section has no overlap or horizontal scroll`); }
+})().then(() => { app.kill(); process.exit(0); }).catch(e => { console.error('FAIL', e.message); app.kill(); process.exit(1); });

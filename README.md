@@ -1,141 +1,71 @@
-﻿<div align="center">
+<img src="assets/relay.svg" width="72" alt="Relay logo">
 
 # Relay
 
-### Your coding agents. One workspace.
+A desktop canvas for coordinating AI coding agents. Give each chat a job, connect the steps, and review the results in one workspace.
 
-Bring Claude Code, Codex, and connected models into a desktop chat built around your projects. Describe a change, follow the conversation, and keep your tools and usage in view.
-
-[**Download for Windows**](https://github.com/DesyncT/relay/releases/latest) · [Report a bug](https://github.com/DesyncT/relay/issues) · [Run from source](#run-from-source)
-
-</div>
-
-![Relay workspace showing project sessions, an agent conversation, clickable answers, and model controls](docs/images/workspace.png)
-
-*Real app screenshots with demo data. Conversations, balances, and usage figures are illustrative.*
-
-## What you can do
-
-- **Work in context.** Organize projects and sessions in the sidebar, switch conversations, and queue messages while an agent is busy.
-- **Choose your agent.** Use Claude Code or Codex, pick a connected model, or let Spreader select a provider using availability and quota information.
-- **Keep tools close.** Open terminal, file, change, and browser panels alongside your conversation. Follow workers in the Subagents view.
-- **See your usage.** Compare provider activity, tokens, capacity, and estimated API costs over time.
-- **Make it yours.** Choose a theme, generate a palette with AI, or add an animated, image, or video background.
-- **Work together.** Link two Relay apps through Co-work and choose which provider subscriptions your partner may use.
+[Download the latest Windows release](https://github.com/DesyncT/relay/releases/latest)
 
 ## Get started
 
-### 1. Install Relay
+1. Download the Windows x64 installer from GitHub Releases and install Relay.
+2. Open **Settings > Connections**. Install the Claude Code or Codex CLI if needed, then select **Sign in**. Authentication runs through the provider's CLI in a terminal; you do not enter your provider password into Relay. Installing a CLI through npm requires Node.js and npm.
+3. Open a project folder and create a chat. Choose the provider, model, and effort, then describe the task.
+4. Add more chats and connect their handles to create a workflow.
 
-Download the latest `Relay-Setup-x.y.z.exe` from [GitHub Releases](https://github.com/DesyncT/relay/releases/latest), run the installer, and choose where to install it.
+Existing CLI sign-ins can be used. Enable or disable providers in Connections. Antigravity can also be used when its command is configured and installed.
 
-The packaged installer targets **Windows**. Relay checks for updates and shows **Update available** when a newer release is ready.
+## Build a workflow
 
-### 2. Connect an agent
+- **Chats:** separate conversations with their own jobs, provider choices, and saved history.
+- **Arrows:** forward completed answers to another step. Add conditions, prompts, joins, repeat limits, or delays when the flow needs them.
+- **Skill cards:** attach instructions to the chats that must follow them.
+- **Input cards:** collect missing information requested by agents on the canvas. Fill in the fields and send the answers back to the requesting chat. Questions wait for your input rather than moving forward as finished work.
+- **Outputs:** collect final answers for review. Pick cards provide a human choice between steps.
+- **Frames and selections:** group, move, and copy a flow, including its internal connections, into another project.
+- **Files, Changes, and Terminal:** inspect project files, changes, and commands alongside the chats.
 
-For Claude Code or Codex, install the CLI you want, then launch it once and complete its sign-in flow:
+Right-click empty canvas to add components. Every card has a fullscreen button; press Escape to return.
 
-```sh
-# Claude Code
-npm install -g @anthropic-ai/claude-code
-claude
+## Canvas controls
 
-# Codex
-npm install -g @openai/codex
-codex
-```
-
-You only need the provider you intend to use. Relay detects installed CLIs; open **Settings → Providers** to check their status or configure commands and arguments.
-
-For other models, open **Settings → Providers → Connected models**. Connect a local server such as Ollama or a supported API provider, then select it from the chat model menu. Provider access, subscriptions, and API charges are separate from installing Relay.
-
-### 3. Open a project and start a chat
-
-Click **Add project**, choose your project folder, and create a session. Pick **Code** or **EasyCode** in the title bar, select your agent and model, and describe what you want.
-
-Try a concrete request:
-
-```text
-Find why the sign-in form submits twice. Fix the cause and run the relevant checks.
-```
-
-```text
-Add search to the projects list. Keep the existing styling and show a useful empty state.
-```
-
-```text
-Explain how this app starts, where settings are stored, and which files I should edit first.
-```
-
-## Two ways to work
-
-| Mode | What to expect |
+| Action | Control |
 | --- | --- |
-| **Code** | Talk directly to your selected CLI in the project. Relay resumes its native session and uses that CLI's installed tools, skills, project instructions, and configuration. |
-| **EasyCode** | Describe an outcome in plain language. The agent inspects the project, asks short questions when a product choice is missing, then implements and verifies the change. Spreader provides automatic provider selection and quota balancing. |
+| Pan | Drag empty canvas; Space + drag or middle-drag also works |
+| Select an area | Ctrl + drag; add Shift to keep the current selection |
+| Add/remove a selected item | Ctrl/Shift + click |
+| Select everything | Ctrl + A |
+| Copy/paste a flow | Ctrl + C / Ctrl + V outside text fields |
+| Zoom the canvas | Ctrl + wheel, Ctrl + plus/equal, or Ctrl + minus |
+| Reset canvas zoom | Ctrl + 0 |
+| Undo/redo canvas changes | Ctrl + Z / Ctrl + Shift + Z |
+| Exit fullscreen | Escape |
 
-The composer lets you choose the model, effort, and access mode. **Full access** leaves agent questions for you to answer. **Auto** uses voters for routine questions and brings important ones to you. **Super Auto** lets voters answer every question so runs can continue unattended.
+Canvas zoom leaves the sidebar and application controls at their normal size. Copied chats start idle with their configuration; their conversation history is not copied. A copied Input card starts empty.
 
-Agents can edit files and run commands with the access you configure. Use a version-controlled project so you can inspect and recover changes.
+## Memory and token use
 
-## A closer look
+Relay continues native CLI conversations where supported. Current jobs, skills, and routing instructions are versioned in local context files; large inventories and Vault listings are read when needed instead of being pasted into every prompt. Fresh conversations receive bounded recent context and can retrieve earlier messages from the preserved history.
 
-### Usage without the guesswork
+The **Vault** stores project notes, files, images, folders, and archived factory history. Agents can look up relevant items through its index. Artifact paths and concise handoffs help avoid copying the same content between steps.
 
-Track provider capacity, local session activity, token totals, and estimated API costs. Select a time range and switch between daily, weekly, and cumulative charts.
+These features reduce repeated prompt content; actual usage still depends on the provider, model, task, and accumulated CLI context. Token totals include input, output, cached context, and repeated processing. They are not a measure of the project folder's size.
 
-![Relay Usage dashboard showing provider capacity, lifetime API estimates, and a daily cost chart](docs/images/usage.png)
+## Settings and Discord
 
-**Costs are estimates, not invoices.** Subscription capacity, locally recorded usage, and account-only token estimates can differ. Relay labels recovered or allocated estimates where applicable; your provider remains the source for actual billing.
+Settings includes provider connections, defaults for new chats, canvas controls, rules, skills, appearance, and Discord presence.
 
-### A workspace that feels like yours
+Discord presence is enabled by default and uses Relay artwork. You can turn it off, hide project names, or choose which metrics to display. The agent count describes the active canvas; the token metric describes the selected chat's recorded usage.
 
-Choose **Graphite**, **Paper**, **Midnight**, or the monospace **Terminal** preset. **Generate with AI** creates a theme you can preview before applying. Generated themes are checked for valid tokens and text contrast.
+## Updates
 
-Conversation backgrounds include ASCII waves, liquid currents, a starfield, a perspective grid, and an aurora, plus your own image or looping video. Background settings include motion, strength, and speed controls, with reduced-motion support.
+Installed copies check GitHub for newer stable releases at startup and every 30 minutes. Available updates download in the background. **Settings > General > Updates** shows progress and offers **Restart and install** after the download. Relay saves chat state before that explicit restart. If the save fails, installation must stop.
 
-![Relay Themes screen showing background controls and Graphite and Paper theme previews](docs/images/themes.png)
-
-### Co-work with another person
-
-Open **Settings → Co-work** to create an invite or join your partner. Each person controls which provider subscriptions they share.
-
-- `/cowork share` invites your partner into the current chat and works with a project copy.
-- `/cowork on` lets Spreader use your partner's available subscription in that chat.
-- Review connection status and lent or borrowed usage in Co-work settings.
-
-On the same network, use the 9-digit code. Internet connections use the full invite, including the host address, and require a reachable network connection.
-
-### Drive Relay from other tools (MCP)
-
-Relay can act as an MCP server. Turn it on in Settings → MCP server, then copy the Claude Code command or the JSON config into any MCP client. It listens on localhost only and every request needs the token shown there.
-
-Tools: `list_projects`, `list_sessions`, `start_session`, `send_message` (optionally waits for the agents' replies), `read_chat`, `session_status`.
-
-## Shortcuts and chat commands
-
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+Shift+P` | Open the command palette |
-| `Ctrl+K` | Find and switch sessions |
-| `Ctrl+F` | Search the current conversation |
-| `Ctrl+L` | Focus the composer |
-| `Ctrl+N` | Create a session in the current project |
-| `Enter` / `Shift+Enter` | Send / insert a new line |
-
-The command palette also opens from **Actions** in the chat header. Use arrow keys to navigate, Enter to choose, and Escape to close.
-
-| Command | Action |
-| --- | --- |
-| `/export` | Save the active conversation as Markdown using a native Save dialog |
-| `/find` | Search the current conversation |
-| `/switch` | Open the session switcher |
-
-Exports include attachment names, not attachment contents.
+Development checkouts do not install updates over their source files. Development data uses a separate profile from installed copies.
 
 ## Run from source
 
-Use a Node.js version compatible with Vite 8 (**20.19+ or 22.12+**) and npm. Install and authenticate your preferred agent CLI separately. The packaged release workflow is configured for Windows.
+With Node.js, npm, and Git installed:
 
 ```sh
 git clone https://github.com/DesyncT/relay.git
@@ -144,42 +74,38 @@ npm ci
 npm start
 ```
 
-`npm start` builds the React renderer with Vite, then launches Electron.
+The canvas is the default interface. Runtime components use the existing Electron backend; a React build is not required to launch it.
 
-### Development commands
+## Build and release
 
-| Command | Purpose |
-| --- | --- |
-| `npm run build:ui` | Build the renderer and copy its assets |
-| `npm test` | Run the main behavior checks |
-| `npm run test:ui` | Build and run isolated renderer checks at 1280 × 800 and 860 × 760 |
-| `npm run test:layout` | Check layouts across screens and save screenshots |
-| `npm run test:electron` | Check Electron workspace behavior |
-| `npm run dist` | Build the Windows installer without publishing |
-| `npm run release` | Build and publish a release; requires `GH_TOKEN` |
+```sh
+npm run dist
+```
 
-UI checks use mock IPC and temporary data rather than your real chats. Their screenshots are saved to the system temporary directory.
+This produces the Windows x64 NSIS installer, its blockmap, and `latest.yml`, then verifies the packaged files and installer checksum. Local backups, private application data, development checks, and the previous renderer are excluded from the installer.
 
-### Project map
+Upload the installer, matching blockmap, and `latest.yml` together to a GitHub Release with the matching version tag. `npm run release` can upload a draft using your own GitHub credential. Review the draft before publishing. See [the release guide](docs/releasing.md).
 
-| Path | Responsibility |
-| --- | --- |
-| `main.js` | Electron lifecycle, IPC, and agent execution |
-| `preload.js` | Bridge between Electron and the renderer |
-| `src/` | React screens, chat components, state, and styles |
-| `tools/` | Renderer harnesses, fixtures, and layout checks |
-| `assets/` | App icons, sounds, and shared visual assets |
-| `docs/` | Design notes, release notes, and README screenshots |
+Builds are unsigned unless code-signing credentials are configured. The first installation of this edition is manual; subsequent installed releases use the updater.
 
-## Troubleshooting
+## Verification
 
-- **Agent missing?** Launch its CLI in a terminal and complete sign-in. Check its command and arguments under **Settings → Providers**.
-- **No capacity left?** Check **Usage**, select another available provider, or use Spreader for automatic selection.
-- **Source app looks stale?** Restart with `npm start` so the renderer is rebuilt.
-- **Need to report a problem?** [Open an issue](https://github.com/DesyncT/relay/issues) with your Relay version, steps to reproduce, and expected behavior. Remove private chats, keys, and project details from screenshots or logs.
+Reviewers and testers run `npm test`. Developers use focused checks for the code they change. Release verification also includes:
 
-## Credits and license
+```sh
+node test-updater.js
+node test-update-save-failure.js
+node test-token-efficiency.js
+node test-prompt-literal-headings.js
+node test-prompt-context-metadata.js
+node demo-ui/check-connections.js
+node demo-ui/check-updates.js
+node test-package.js
+node test-release-smoke.js
+```
 
-Created and maintained by [DesyncT](https://github.com/DesyncT), with AI-assisted implementation, debugging, and verification from Codex, directed by the maintainer.
+The packaged smoke check uses an isolated profile, makes no paid AI calls, and does not install an update. A real release-to-release installation and restoration check is a separate release verification step.
 
-Released under the [MIT License](LICENSE).
+## License
+
+MIT. See [LICENSE](LICENSE).

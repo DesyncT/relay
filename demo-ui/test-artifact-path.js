@@ -1,0 +1,22 @@
+const assert = require('assert/strict'), fs = require('fs'), path = require('path'), vm = require('vm');
+const root = path.resolve(__dirname, '..');
+const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
+const scan = app.slice(app.indexOf('function scanMsg('), app.indexOf('// absolute paths'));
+const actual = path.join(__dirname, 'check-arrows.js');
+const context = { URL_RE: /https?:\/\/localhost/g, arts: new Map(), msgFiles: m => m.files || [] };
+vm.createContext(context); vm.runInContext(scan, context);
+context.scanMsg('chat', {activity:[{kind:'create',file:'check-arrows.js',abs:actual}]});
+assert.equal([...context.arts.get('chat').values()][0].path, actual, 'activity absolute path must survive scanning');
+const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+const reported = main.slice(main.indexOf('function reportedArtifact('), main.indexOf("ipcMain.handle('art:read'"));
+const messages = [{activity:[{kind:'create',file:'check-arrows.js',abs:actual}]}];
+const backend = {path, store:{getSession:()=>({messages})}}; vm.createContext(backend);vm.runInContext(reported,backend);
+assert.equal(backend.reportedArtifact('chat',actual),actual);
+assert.throws(()=>backend.reportedArtifact('chat',path.join(root,'main.js')));
+assert.equal(backend.reportedArtifact('chat','check-arrows.js'),actual);
+assert.throws(()=>backend.reportedArtifact('chat','unreported.js'));
+messages.push({activity:[{kind:'edit',file:'check-arrows.js',abs:path.join(root,'check-arrows.js')}]});
+assert.throws(()=>backend.reportedArtifact('chat','check-arrows.js'), 'ambiguous filenames must never guess');
+assert.equal(require('../content-reader')(actual).text, fs.readFileSync(actual,'utf8'));
+console.log('PASS: absolute activity path retained, exact reported activity authorized, unrelated/relative paths denied, real check-arrows.js read without alteration');
+

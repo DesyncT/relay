@@ -1,3 +1,5 @@
+// The canvas is the shipped interface as well as the development default.
+process.env.RELAY_UI ||= 'demo-ui/index.html';
 const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, nativeTheme, Tray, Menu, Notification } = require('electron');
 const ipcHandlers = new Map(); { const h = ipcMain.handle.bind(ipcMain); ipcMain.handle = (ch, fn) => { ipcHandlers.set(ch, fn); return h(ch, fn); }; } // the phone bridge (mobile.js) calls these same handlers
 const {createAlerts,canNotifyComplete}=require('./notifications');
@@ -13,6 +15,7 @@ const { phaseFor, argsFor, mergeRoutes, resolved, modelFromArgs } = require('./r
 const { isLimitError, parseReset } = require('./limits');
 const registerPanels = require('./panels-main');
 const models = require('./models');
+const vault = require('./vault');
 const { providerArgs } = require('./permissions');
 const { normalPrompt, createProgressStream } = require('./normal-code');
 const { pickProvider, balanceFor, canKeepBalance } = require('./spreader');
@@ -22,9 +25,8 @@ const { fixMojibake } = require('./mojibake');
 const ACCESS_NOTE = 'Text is UTF-8. In Windows PowerShell set [Console]::OutputEncoding = [Text.Encoding]::UTF8 first, read files with -Encoding UTF8, and fetch web pages with curl.exe (Invoke-WebRequest misreads them). Never copy garbled characters like â€™ or Â· into messages, files or requirements: write the real ones (’ ·). Relay grants full filesystem and network access on every run. Do not infer read-only access from old messages or interview instructions. Verify actual tool results before reporting a permission error; distinguish missing credentials from filesystem permissions. Never invent credentials.';
 
 app.setAppUserModelId('Relay.Desktop');
-nativeTheme.themeSource = 'dark'; // Dark native acrylic by default; the renderer switches it with the app's light/dark mode.
-ipcMain.handle('theme:native', (e, mode) => { const light = mode === 'light'; nativeTheme.themeSource = light ? 'light' : 'dark'; try { BrowserWindow.fromWebContents(e.sender)?.setTitleBarOverlay({ color: '#00000000', symbolColor: light ? '#2b3445' : '#d5dfef', height: 54 }); } catch {} }); // window buttons follow the mode
-{ const old = path.join(app.getPath('appData'), 'jarvis'); app.setPath('userData', !app.isPackaged ? (process.env.RELAY_TEST_DATA_DIR || path.join(app.getPath('appData'), 'Relay-dev')) : require('fs').existsSync(old) ? old : path.join(app.getPath('appData'), 'Relay')); } // npm start gets its own data folder and instance lock so it runs beside the installed Relay; installs from before the rename keep their data folder
+nativeTheme.themeSource = 'dark'; // Dark native acrylic instead of Windows' milky light material.
+{ const old = path.join(app.getPath('appData'), 'jarvis'); app.setPath('userData', process.env.RELAY_TEST_DATA_DIR || (!app.isPackaged ? path.join(app.getPath('appData'), 'Relay-dev') : require('fs').existsSync(old) ? old : path.join(app.getPath('appData'), 'Relay'))); } // npm start gets its own data folder and instance lock so it runs beside the installed Relay; installs from before the rename keep their data folder
 
 
 const HOME = os.homedir();
@@ -47,7 +49,8 @@ const limit = (key) => { const [def, min, max] = LIMITS[key], n = Math.trunc(Num
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const CHAT_FILE = path.join(DATA, 'chat.json');
 const UP = path.join(DATA, 'uploads');
-const DEFAULTS = { claudeCmd: 'claude', claudeArgs: '', codexCmd: 'codex', codexArgs: '--skip-git-repo-check', antigravityCmd: 'antigravity', antigravityArgs: '', cwd: HOME, maxTurns: 4, reviewerCount: 1, approvalCount: 1, edit: true, defaultMode: 'edits', lead: 'claude', supercodeInstructions: '', disabledProviders: [] };
+const FIXED_CONNECTIONS = Object.freeze({ discordAppId: '1577982107362525235', githubUrl: 'https://github.com/DesyncT/relay' });
+const DEFAULTS = { discordOn: true, claudeCmd: 'claude', claudeArgs: '', codexCmd: 'codex', codexArgs: '--skip-git-repo-check', antigravityCmd: 'antigravity', antigravityArgs: '', cwd: HOME, maxTurns: 4, reviewerCount: 1, approvalCount: 1, edit: true, defaultMode: 'edits', lead: 'claude', supercodeInstructions: '', disabledProviders: [] };
 
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -58,11 +61,8 @@ let win;
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 app.on('second-instance', () => { const w = BrowserWindow.getAllWindows()[0]; if (!w) return app.isReady() && createWindow(); if (w.isMinimized()) w.restore(); w.show(); w.focus(); }); // one Relay: launching it again focuses the open window
-let settings = { ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}) };
+let settings = { ...DEFAULTS, ...readJSON(SETTINGS_FILE, {}), ...FIXED_CONNECTIONS };
 settings.routes = mergeRoutes(settings.routes); // per-phase model + effort (routing.js)
-const UB = require('./unbloat'); // Unbloat (Skills page): plugins/skills/hooks/MCP off for Relay's runs; default = everything off
-const ubOpts = (sid) => ({ cfg: settings.unbloat, dataDir: DATA, cwd: sid ? cwdFor(sid) : null, forcedFile: RULE_FILES.forced, sharedFile: RULE_FILES.shared });
-if (settings.unbloat == null) settings.unbloat = UB.all(ubOpts());
 // Provider fallback: down[p] = epoch ms until which provider p is out (0 = fine). Persisted in settings so restarts remember.
 const down = settings.down = { claude: +settings.down?.claude || 0, codex: +settings.down?.codex || 0, antigravity: +settings.down?.antigravity || 0 };
 const missing = new Set(); // CLIs not installed on this PC: treated like disabled, so the installed one plays both seats
@@ -201,41 +201,15 @@ function claudeRun(label, who, prompt, c = {}) {
   const act = [];
   const setStatus = (w, st) => !c.quiet && setStatusFor(c.sid, c.seat || w, st, c.route?.meta); // quiet: subagent runs have their own panel
   setStatus(who, 'thinking');
-  // Claude Code's own Task/Agent subagents -> records in the session's subs (kind 'native'); the CLI's stream carries their events with parent_tool_use_id
-  const nat = new Map(), tasks = activity.tasks();
-  const nativeEvent = (e) => {
-    if (!c.sid || (!nat.size && e.type !== 'assistant')) return;
-    const blocks = Array.isArray(e.message?.content) ? e.message.content : [], now = Date.now();
-    if (e.type === 'assistant') {
-      for (const b of blocks) {
-        const r = BL.nativeSub(b, { sid: c.sid, owner: c.seat || who, parent: RT(c.sid).bossRun || null, now });
-        if (r && !nat.has(b.id)) { nat.set(b.id, r); subsOf(c.sid).push(r); subPush(r); planSub(r, 'doing'); } // its plan step spins while it works
-      }
-      const r = e.parent_tool_use_id && nat.get(e.parent_tool_use_id), u = r && blocks.findLast((b) => b.type === 'tool_use');
-      if (u && r.status === 'running' && now - (r.actAt || 0) >= 1000) { r.actAt = now; r.activity = toolStatus(u.name, u.input); subPush(r); }
-    } else if (e.type === 'user') for (const b of blocks) {
-      const r = b.type === 'tool_result' && nat.get(b.tool_use_id);
-      if (!r || r.status !== 'running') continue;
-      const t = BL.resultText(b.content), bg = BL.asyncLaunch(t);
-      if (bg && !b.is_error) { r.agentId = bg; r.activity = 'working in the background'; subPush(r); continue; }
-      r.status = b.is_error ? 'failed' : 'done'; r.ended = now; r.result = t; r.activity = ''; subPush(r);
-    }
-    // a background agent's completion arrives later as a notification that names its agentId
-    for (const r of nat.values()) if (r.agentId && r.status === 'running') { const done = BL.asyncDone(e, r.agentId); if (done != null) { r.status = 'done'; r.ended = now; r.result = done; r.activity = ''; subPush(r); } }
-  };
-  let ok = false; // a cleanly finished run has waited for its background agents
-  const nativeEnd = () => { for (const r of nat.values()) if (r.status === 'running') { r.status = ok && r.agentId ? 'done' : 'stopped'; r.ended = Date.now(); r.activity = ''; subPush(r); } };
   const isAntigravity = (c.cmd || settings.claudeCmd).includes('antigravity') || String(who).startsWith('antigravity');
   const bare = (!c.conn && (isAntigravity || (!c.nativeCode && process.env.ANTHROPIC_API_KEY) || c.bare)) ? ['--bare'] : [];
   const uargs = (x) => c.conn ? models.dropModel(splitArgs(x)) : splitArgs(x); // a connected model's --model must not be overridden
-  const ub = UB.cfgOf(settings.unbloat); if (c.easyCode) { ub.skills = false; ub.shared = false; } // EasyCode needs its design skills
-  const chrome = !ub.chrome && !c.nativeCode && !isAntigravity && !c.requirementsOnly && !c.conversation && !c.safeReview ? ['--chrome'] : []; // Code uses the CLI's own browser configuration.
-  let shared = bare.length ? [] : UB.args(ub, DATA, q); if (!ub.shared && (c.easyCode || !c.nativeCode) && !bare.length) try { shared.push('--plugin-dir', q(require('./shareskills').sync(DATA))); } catch {} // EasyCode gets design skills; Code keeps its own environment.
-  return run(label, c.cmd || settings.claudeCmd, providerArgs(['-p', '--output-format', 'stream-json', '--verbose', ...bare, ...chrome, ...shared, ...(c.resumeId ? ['--resume', c.resumeId] : []), ...(c.safeReview ? [] : uargs(c.extraArgs != null ? c.extraArgs : settings.claudeArgs)), ...(c.route?.extra || []), ...(c.noNativeAgents ? ['--disallowedTools=Task,Agent'] : [])], 'claude', { readonly:c.readonly, textOnly:c.textOnly }).concat(c.onTodos && !bare.length && !c.textOnly ? ['--allowedTools=TodoWrite'] : []), prompt, (l) => {
+  const chrome = !c.nativeCode && !isAntigravity && !c.requirementsOnly && !c.conversation && !c.safeReview ? ['--chrome'] : []; // Code uses the CLI's own browser configuration.
+  let shared = []; if ((c.easyCode || !c.nativeCode) && !bare.length) try { shared = ['--plugin-dir', q(require('./shareskills').sync(DATA))]; } catch {} // EasyCode gets design skills; Code keeps its own environment.
+  return run(label, c.cmd || settings.claudeCmd, providerArgs(['-p', '--output-format', 'stream-json', '--verbose', ...bare, ...chrome, ...shared, ...(c.resumeId ? ['--resume', c.resumeId] : []), ...(c.safeReview ? [] : uargs(c.extraArgs != null ? c.extraArgs : settings.claudeArgs)), ...(c.route?.extra || [])], 'claude', { readonly:c.readonly, textOnly:c.textOnly }), prompt, (l) => {
     const e = json(l);
-    try { activity.claude(e, act, c.cwd); const t = activity.todos(e) || tasks(e); if (t) c.onTodos?.(t); } catch {}
+    try { activity.claude(e, act, c.cwd); const t = activity.todos(e); if (t) c.onTodos?.(t); } catch {}
     if (e.type === 'error' && (e.message || e.error?.message)) errText = String(e.message || e.error?.message);
-    try { nativeEvent(e); } catch {}
     if (e.type === 'assistant') for (const b of e.message?.content || []) { if (b.type === 'text' && b.text) { said.push(b.text); progress.push(b.text); } if (b.type === 'tool_use') progress.flush(); setStatus(who, b.type === 'tool_use' ? toolStatus(b.name, b.input) : b.type === 'text' ? 'typing' : 'thinking'); }
     else if (e.type === 'system' && e.subtype === 'init') { model = e.model || ''; if (e.session_id) c.onSession?.(e.session_id); }
     else if (e.type === 'result') {
@@ -245,9 +219,9 @@ function claudeRun(label, who, prompt, c = {}) {
     }
   }, { quotaProvider:!c.conn && !isAntigravity?'claude':'none', cwd: c.cwd, sid: c.sid, sub: c.sub, tag: c.tag, env: c.conn?.env, timeoutMs: c.timeoutMs, onStderr: (d) => { stderrText += d; } }).then(() => {
     if (failed || !result.trim()) throw new Error(cleanErrorMessage(errText || result.trim() || stderrText.trim() || 'No result returned from claude', who));
-    progress.finish(result); ok = true;
+    progress.finish(result);
     return { text: result.trim(), said, usage, activity: activity.clean(act), skills: act.skills || [] };
-  }).finally(() => { nativeEnd(); setStatus(who, null); });
+  }).finally(() => setStatus(who, null));
 }
 
 // Codex: exec --json. The final text is the last agent_message.
@@ -298,30 +272,6 @@ function codexRun(prompt, images, c = {}) {
     });
     return { text: text.trim(), said, attachments, usage: mkUsage(runModel, inp, cac, out), activity: act };
   }).finally(() => setStatus('codex', null));
-}
-
-// Chat-only Ollama: no CLI and no tools, so models without tool support (many GGUFs) still answer. Talks to Ollama's native /api/chat.
-async function ollamaChat(prompt, c = {}) {
-  const cm = c.conn, ac = new AbortController(), id = nextId++, seat = c.seat || 'claude';
-  procs.set(id, { id, label: 'ollama (chat)', child: { pid: 0 }, abort: () => ac.abort(), started: Date.now(), sid: c.sid, sub: c.sub, tag: c.tag });
-  const setStatus = (st) => !c.quiet && setStatusFor(c.sid, seat, st, c.route?.meta);
-  setStatus('thinking');
-  try {
-    const base = String(cm.conn.baseUrl).replace(/\/+$/, '').replace(/\/v1$/, '');
-    const r = await fetch(base + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal, body: JSON.stringify({ model: cm.model, stream: true, messages: [{ role: 'user', content: prompt }] }) });
-    if (!r.ok) throw new Error(cleanErrorMessage(`Ollama ${r.status}: ${(await r.text()).slice(0, 300)}`, 'ollama'));
-    let text = '', buf = '', inp = 0, out = 0, err = '';
-    const dec = new TextDecoder();
-    const eat = (line) => { if (!line.trim()) return; const j = json(line); if (j.error) err = String(j.error); const m = j.message; if (m?.content) { text += m.content; setStatus('typing'); } if (j.done) { inp = j.prompt_eval_count || 0; out = j.eval_count || 0; } };
-    for await (const chunk of r.body) { buf += dec.decode(chunk, { stream: true }); const lines = buf.split(String.fromCharCode(10)); buf = lines.pop(); lines.forEach(eat); }
-    eat(buf);
-    text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    if (!text) throw new Error(cleanErrorMessage(err || 'No message returned from ' + cm.model, 'ollama'));
-    return { text, said: [text], usage: mkUsage(cm.model, inp, 0, out, 0), activity: [], skills: [] };
-  } catch (e) {
-    if (ac.signal.aborted) throw Object.assign(new Error('Stopped'), { cancelled: true });
-    throw e;
-  } finally { procs.delete(id); setStatus(null); }
 }
 
 let proxyProcess = null;
@@ -407,16 +357,13 @@ const preflightCli = async (provider, cmd, c = {}) => {
 };
 claudeRun = async (label, who, prompt, c = {}) => {
   if (!c.cmd) await preflightCli('claude', settings.claudeCmd, c);
-  if (c.isCancelled?.()) throw Object.assign(new Error('Co-work run stopped'), { cancelled: true });
   return tracked(/^(claude|codex|antigravity)/.exec(label)?.[1] || 'claude', c.sid, await runClaude(label, who, prompt, c));
 };
 codexRun = async (prompt, images, c = {}) => {
   await preflightCli('codex', settings.codexCmd, c);
-  if (c.isCancelled?.()) throw Object.assign(new Error('Co-work run stopped'), { cancelled: true });
   return tracked('codex', c.sid, await runCodex(prompt, images, c));
 };
 const PROV = {
-  'ollama-chat': (p, _t, c) => ollamaChat(p, c),
   claude: (p, _t, c) => c.sub ? claudeRun('claude (sub)', 'claude:sub', p, c) : claudeRun('claude (chat)', c.seat || 'claude', p, c),
   codex: (p, trigger, c) => codexRun(p, (trigger?.attachments || []).filter((a) => IMG_EXT.test(a.name)), c),
   antigravity: async (p, _t, c) => {
@@ -431,16 +378,13 @@ const standIn = (seat) => `You're standing in for @${seat} (its provider is unav
 async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
   if (c.spread && RT(sid).remote) { // the Spreader picked the co-work partner's subscription for this turn
     RT(sid).remote = false;
-    try { return await remoteRun(sid, seat, mkPrompt, trigger); }
-    catch (e) { if (e.cancelled || e.coworkInterrupted || /^peer:/.test(sessOf(sid)?.lead || settings.lead)) throw e; post(sid, 'system', `Co-work partner could not run this turn (${e.message}). Running it on your own subscription instead.`, null, null, { muted: true }); }
+    try { return await remoteRun(sid, seat, mkPrompt); }
+    catch (e) { if (e.cancelled) throw e; post(sid, 'system', `Co-work partner could not run this turn (${e.message}). Running it on your own subscription instead.`, null, null, { muted: true }); }
   }
   for (let i = 0; ; i++) {
     const enhanced = supercodeOn(sid);
-    // Auto-switch (default on): a provider that is out hands the turn to the next one up; off = always the provider you picked
-    const swap = enhanced || c.spread || settings.autoSwitch !== false;
-    const prov = c.routeOverride?.provider || (swap ? (i === 0 ? await chooseProvider(sid, seat, c) : provOf(seat)) : seat);
-    const note = `${sid}:${seat}:${down[seat]}`; // one note per outage per chat, not per turn
-    if (prov && prov !== seat && !c.routeOverride && !c.quiet && !swapNoted.has(note) && swapNoted.add(note)) post(sid, 'system', `${seat} hit its limit (out until ${hhmm(down[seat])}). Switched to ${prov} automatically.`, null, null, { muted: true });
+    // Normal chats always run on the provider you picked (no silent swaps), like using Claude Code / Codex directly
+    const prov = c.routeOverride?.provider || (enhanced || c.spread ? (i === 0 ? await chooseProvider(sid, seat, c) : provOf(seat)) : seat);
     if (!prov) throw bothErr();
     const rd = routeFor(prov, phase);
     if (c.routeOverride) {
@@ -457,9 +401,9 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
       const routes = { [prov]: { [phase]: { model, effort } } };
       rd.extra = argsFor(prov, phase, routes, settings[prov + 'Args']);
       rd.meta = resolved(prov, phase, routes, settings[prov + 'Args']);
-      cm = models.resolve(settings, model, session?.chatModels?.ollamaChat && own ? 'chat' : prov);
+      cm = models.resolve(settings, model);
       if (cm) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // connected model: runs on its connection's engine
-    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov], sessOf(sid)?.chatModels?.ollamaChat ? 'chat' : prov))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
+    } else if ((cm = models.resolve(settings, sessOf(sid)?.chatModels?.[prov]))) { rd.extra = cm.args; rd.meta = { phase, model: cm.model, effort: null }; } // team on a connected model
     if (c.routeOverride) {
       const route = { model:c.routeOverride.model, effort:c.routeOverride.effort };
       rd.extra = argsFor(prov, phase, { [prov]: { [phase]: route } }, settings[prov + 'Args']);
@@ -470,24 +414,20 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
     if (!enhanced && !c.sub && sessOf(sid)?.nativeCodeVersion !== 1) store.updateSession(sid,{nativeCodeVersion:1,cli:{}});
     const resumeId = !enhanced && !c.sub && !c.conversation && prov !== 'antigravity' ? sessOf(sid)?.cli?.[ck] : null;
     const onSession = !enhanced && !c.sub && !c.conversation && prov !== 'antigravity' ? (id) => { const cli = sessOf(sid)?.cli || {}; if (cli[ck] !== id) try { store.updateSession(sid, { cli: { ...cli, [ck]: id } }); } catch {} } : null;
-    try { return { ...(await PROV[cm ? cm.engine : prov](mkPrompt(prov !== seat,{resumed:!!resumeId,engine:cm ? cm.engine : prov}), trigger, { ...ctxFor(sid, rd), ...c, nativeCode:!enhanced, seat, resumeId, onSession, conn: cm })), prov, rd }; }
+    try { return { ...(await PROV[cm ? cm.engine : prov](mkPrompt(prov !== seat,{resumed:!!resumeId}), trigger, { ...ctxFor(sid, rd), ...c, nativeCode:!enhanced, seat, resumeId, onSession, conn: cm })), prov, rd }; }
     catch (e) {
       if (resumeId && !e.cancelled && !isLimitError(e.message)) { try { store.updateSession(sid, { cli: { ...sessOf(sid).cli, [ck]: null } }); } catch {} continue; } // stale session: start fresh once
       if (e.cancelled || !isLimitError(e.message)) throw e;
       markDown(prov, e.message);
       if (c.routeOverride) throw e; // The coordinator chooses another worker; a pinned route must never retry itself.
-      if (!enhanced && !c.spread && settings.autoSwitch === false) throw e;
+      if (!enhanced && !c.spread) throw e;
       if (i >= 2 || !provOf(seat)) throw provOf(seat) ? e : bothErr();
     }
   }
 }
 
-var swapNoted = new Set(); // auto-switch notes already posted (see seatRun)
 // Forced skills/plugins (Settings): one name per line. Added to every agent and subagent prompt; empty file = nothing.
-const forcedLine = () => { if (UB.cfgOf(settings.unbloat).forced) return ''; const n = readText(RULE_FILES.forced).split(/\r?\n/).map((x) => x.trim()).filter(Boolean); return n.length ? `Always use these skills/plugins on every task: ${n.join(', ')}. Invoke them before starting work.\n\n` : ''; };
-ipcMain.handle('unbloat:scan', (_e, sid) => ({ ok: true, ...UB.scan(ubOpts(sid)) }));
-ipcMain.handle('unbloat:set', (_e, sid, id, off) => { settings.unbloat = UB.toggle(settings.unbloat, String(id), off); saveSettings(); return { ok: true, ...UB.scan(ubOpts(sid)) }; });
-ipcMain.handle('unbloat:all', (_e, sid, off) => { settings.unbloat = off === false ? {} : UB.all(ubOpts(sid)); saveSettings(); return { ok: true, ...UB.scan(ubOpts(sid)) }; });
+const forcedLine = () => { const n = readText(RULE_FILES.forced).split(/\r?\n/).map((x) => x.trim()).filter(Boolean); return n.length ? `Always use these skills/plugins on every task: ${n.join(', ')}. Invoke them before starting work.\n\n` : ''; };
 // Installed skill names: folders in ~/.claude/skills and <project>/.claude/skills
 ipcMain.handle('skills:list', (_e, sid) => {
   const names = new Set();
@@ -577,180 +517,31 @@ const RT = (sid) => {
   return r;
 };
 
-// ---- boss mode / loop until done / project memory (helpers in boss-loop.js) ----
-const BL = require('./boss-loop'), CP = require('./checkpoints');
-const loopMaxOf = () => Math.max(1, Math.min(30, Math.trunc(+settings.loopMax) || 6));
-const loopInfo = (L) => ({ goal: L.goal, iter: L.iter, max: L.max, status: L.status, reason: L.reason || '', tests: L.tests || 'none', phase: L.phase || 'build', autopilot: !!L.autopilot, review: L.review || null, stalls: L.stalls || 0 });
-const emitLoop = (sid) => { const L = RT(sid).loop; if (L) send('loop:update', { sid, ...loopInfo(L) }); };
-function setBoss(sid, on) { const rt = RT(sid); rt.boss = on; if (!on) rt.bossRun = null; try { store.updateSession(sid, { boss: on }); } catch {} send('boss:update', { sid, on, run: rt.bossRun || null }); }
-function stopLoop(sid) { const L = RT(sid).loop; if (L?.status === 'running') { L.status = 'stopped'; emitLoop(sid); } }
-// applies the /boss /loop command attached to the user message that just started this turn
-function startCmd(sid) {
-  const rt = RT(sid), c = rt.cmd; rt.cmd = null;
-  if (!c) return;
-  if (c.autopilot) setMode(sid, 'super'); // Super Auto: the voters answer every question
-  if (c.boss || c.loop || rt.loopFlag?.on) { rt.bossRun = 'b' + Date.now().toString(36); rt.bossRounds = 0; rt.bossPending = []; setBoss(sid, true); setPlan(sid, []); } else if (rt.boss) setBoss(sid, false);
-  if (c.loop || rt.loopFlag?.on) { rt.loop = { goal: c.goal, iter: 0, max: Math.max(1, Math.min(30, Math.trunc(c.loopMax || rt.loopFlag?.max) || loopMaxOf())), status: 'running', reason: '', tests: 'none', runTests: c.runTests, autopilot: !!c.autopilot, phase: c.autopilot ? 'plan' : 'build', review: null, stalls: 0, reviews: 0, base: null, prevReason: '', prevTree: '' }; emitLoop(sid); }
-  else if (rt.loop?.status === 'running' && !sessOf(sid)?.messages?.slice(0, -1).findLast((x) => AGENT_NAMES.includes(x.from))?.askUser) stopLoop(sid);
-}
-// per-turn extras: project memory, tag help, boss preamble, and one-shot feedback (loop reason / subagent results)
-const extras = (sid, note, engine) => BL.globalBlock() + BL.memBlock(cwdFor(sid)) + BL.TAGS_HELP + (RT(sid).boss ? BL.bossPrompt(engine) : '') + openPlan(sid) + (note ? note + '\n\n' : '');
-// an open plan is shown every turn, so steps also get ticked after boss mode has settled
-const openPlan = (sid) => { const p = sessOf(sid)?.plan || []; return p.some((x) => x.status !== 'done') ? `Open plan (the user watches it):\n${p.map((x, i) => `${i + 1}. [${x.status === 'done' ? 'x' : ' '}] ${x.text}`).join('\n')}\nMark a step finished with [done: <number>] on its own line as soon as it is really done. A step that needs the user (an approval, a choice, credentials): stop and ask with [ask-user: your question] instead of working around it.\n\n` : ''; };
-function remember(sid, facts, globals = []) { try { if (facts.length && BL.addMem(cwdFor(sid), facts)) send('memory:update', { sid }); if (globals.length && BL.addGlobal(globals)) send('memory:update', { sid, global: true }); } catch {} }
-// strips [remember:] (always) and [sub:] (boss mode) tags from a reply, acting on them
-// Tags are read from every message of the turn (agents often write [plan:]/[sub:] before their tool calls); the final text comes back stripped.
-function takeTags(sid, who, raw, said = []) {
-  const rt = RT(sid), T = require('./turn'), fin = String(raw || ''), blob = [...said.filter((x) => x && x.trim() !== fin.trim()), fin].join('\n\n');
-  const r = BL.parseRemember(blob); remember(sid, r.facts, r.globals);
-  takePlan(sid, blob); // [done:] keeps ticking an open plan after boss mode has settled
-  const text = BL.parsePlan(BL.parseRemember(fin).text).text;
-  if (!rt.boss) return text;
-  gradeSubs(sid, who, BL.parseVerdicts(blob));
-  const seen = new Set(), subs = T.parseSubs(blob).subs.filter((x) => { const k = x.title.toLowerCase(); return !seen.has(k) && seen.add(k); });
-  if (subs.length) spawnSubs(sid, who, subs);
-  return T.parseSubs(BL.parsePlan(BL.parseVerdicts(text).text).text).text.trim();
-}
-// live plan: session.plan = [{id, text, status: todo|doing|done}]
-const setPlan = (sid, plan) => { const s = sessOf(sid); if (!s) return; s.plan = plan; try { store.updateSession(sid, {}); } catch {} send('plan:update', { sid, plan }); const L = RT(sid).loop; if (L?.status === 'running' && L.phase === 'plan' && plan.length) { L.phase = 'build'; emitLoop(sid); } };
-function takePlan(sid, text) {
-  const p = BL.parsePlan(text); if (p.plan === null && !p.done.length) return text;
-  let plan = sessOf(sid)?.plan || [], ch = false;
-  if (p.plan?.length) { plan = BL.mkPlan(p.plan); ch = true; }
-  for (const d of p.done) ch = BL.planMark(plan, d, 'done') || ch;
-  if (ch) setPlan(sid, plan);
-  return p.text;
-}
-const planSub = (r, status) => { const plan = sessOf(r.sid)?.plan; if (plan && !(status === 'doing' && r.depth > 1) && BL.planMark(plan, r.title, status)) setPlan(r.sid, plan); };
-ipcMain.handle('plan:get', (_e, sid) => (sessOf(sid)?.plan || []).map((x) => ({ ...x })));
-// the boss's wake-up note: finished workers to grade (max 6 review rounds per boss run, then everything is accepted) and anyone fired since the last note
-const bossNote = (sid) => {
-  const rt = RT(sid), mine = subsOf(sid).filter((x) => x.kind !== 'native' && (x.parent === rt.bossRun || x.depth > 1) && !subLive(x));
-  const fired = mine.filter((x) => x.verdict === 'fired' && !x.told), ungraded = mine.filter((x) => x.verdict !== 'fired' && x.verdict !== 'accepted');
-  fired.forEach((x) => { x.told = true; }); rt.bossPending = [];
-  if (ungraded.length && (rt.bossRounds = (rt.bossRounds || 0) + 1) > 6) { ungraded.forEach((x) => { x.verdict = 'accepted'; subPush(x); }); return 'Review cap reached (6 rounds): every remaining worker result was accepted as it is. Finish now and summarize what is and is not met.' + (fired.length ? ' ' + BL.reviewNote([], fired) : ''); }
-  rt.bossPending = ungraded.map((x) => x.id);
-  return BL.reviewNote(ungraded, fired);
-};
-// applies the boss's [accept:]/[redo:] verdicts to the workers listed in its last wake note; unmentioned workers are accepted
-function gradeSubs(sid, who, g) {
-  const rt = RT(sid), ids = rt.bossPending || []; if (!ids.length) return;
-  rt.bossPending = [];
-  const ws = subsOf(sid).filter((x) => ids.includes(x.id)), marked = new Map();
-  for (const { title, feedback } of g.redos) { const w = BL.matchWorker(ws.filter((x) => !marked.has(x)), title); if (w) marked.set(w, feedback); }
-  let fired = false;
-  for (const w of ws) {
-    if (!marked.has(w)) { w.verdict = 'accepted'; subPush(w); continue; }
-    const fb = BL.clip(marked.get(w));
-    w.history = [...(w.history || []), { attempt: w.attempt || 1, result: BL.clip(w.result), feedback: fb }]; w.feedback = fb; w.strikes = (w.strikes || 0) + 1;
-    if (BL.strikeStep(w.strikes).fire) { w.status = 'failed'; w.verdict = 'fired'; w.ended = Date.now(); fired = true; subPush(w); continue; }
-    w.attempt = (w.attempt || 1) + 1; w.verdict = 'redo'; w.status = 'queued'; w.ended = 0; subPush(w);
-    const plan = sessOf(sid)?.plan; if (plan && BL.planReopen(plan, w.title)) setPlan(sid, plan);
-  }
-  pumpSubs(sid);
-  // a fired worker with nobody left running: wake the boss now so it can reassign
-  if (fired && !subsOf(sid).some((x) => x.owner === who && x.kind !== 'native' && subLive(x))) { const ep = rt.epoch; setImmediate(() => { if (ep !== rt.epoch) return; rt.note = bossNote(sid); const t = sessOf(sid)?.messages?.at(-1); if (rt.note && t) enqueue(sid, who, t); }); }
-}
-async function loopCheck(sid, ep) {
-  const rt = RT(sid), L = rt.loop;
-  if (!L || L.status !== 'running' || L.checking || ep !== rt.epoch || rt.paused || rt.awaiting || chatBusy(sid) || userQueues.get(sid)?.length) return;
-  const msgs = sessOf(sid)?.messages || [], last = msgs.findLast((m) => AGENT_NAMES.includes(m.from) && !m.progress);
-  if (!last || last.askUser) return;
-  L.checking = true;
-  const since = msgs.slice(msgs.findLastIndex((m) => m.from === 'user') + 1);
-  const files = [...new Set(since.flatMap((m) => m.activity || []).filter((a) => ['create', 'edit', 'delete'].includes(a.kind)).map((a) => a.abs || a.file).filter(Boolean))];
-  let v, tp = false, tree = '';
-  try { if (await CP.isGit(cwdFor(sid))) tree = await CP.worktreeTree(cwdFor(sid)); } catch {}
-  const cmd = (L.runTests ?? settings.loopRunTests !== false) ? BL.testCommand(cwdFor(sid)) : null;
-  L.tests = 'none'; L.phase = 'test';
-  if (cmd) {
-    emitLoop(sid); const t = await BL.runTests(cwdFor(sid), cmd); tp = t.pass; L.tests = t.pass ? 'pass' : 'fail';
-    if (!t.pass) v = { done: false, reason: `tests failed (${cmd}):
-` + t.out };
-  }
-  const open = (sessOf(sid)?.plan || []).filter((x) => x.status !== 'done');
-  const plan = sessOf(sid)?.plan || [], openKey = open.map((x) => x.text).join('; ');
-  // same open steps and an unchanged worktree since the last check: nothing moved, so stop instead of burning rounds (usually the step needs the user)
-  if (!v && open.length && openKey === L.prevOpen && tree && tree === L.prevTree) { L.checking = false; L.iter++; L.status = 'gave-up'; L.reason = 'no progress on: ' + openKey.slice(0, 300) + ' (needs you?)'; L.prevOpen = ''; emitLoop(sid); return; }
-  L.prevOpen = openKey;
-  if (!v && open.length) v = { done: false, reason: `plan steps still open: ${openKey.slice(0, 400)}` };
-  // whole plan ticked and the tests pass: done, no extra verifier run
-  if (!v && plan.length && tp) v = { done: true, reason: '' };
-  if (!v) try { v = BL.parseVerdict((await seatRun(sid, last.from, 'other', () => BL.verifierPrompt(L.goal, last.text, files, tp), null, { quiet: true, readonly: true, sub: 'loop-verify' })).text); }
-  catch (e) { v = { done: false, failed: true, reason: 'verifier failed: ' + String(e?.message || e).slice(0, 120) }; }
-  // autopilot: after DONE, one read-only reviewer pass over the loop's whole diff (max 2 rounds, then accept)
-  if (v.done && L.autopilot && L.reviews < 2 && L.base && tree && ep === rt.epoch && L.status === 'running') {
-    L.phase = 'review'; L.review = null; emitLoop(sid);
-    try {
-      const diff = await CP.diffBetween(cwdFor(sid), L.base, tree);
-      if (diff.trim()) {
-        const rv = BL.parseReview((await seatRun(sid, last.from, 'other', () => BL.reviewPrompt(L.goal, diff), null, { quiet: true, readonly: true, sub: 'loop-review' })).text);
-        L.reviews++; L.review = rv.pass ? 'pass' : 'fail';
-        if (!rv.pass) v = { done: false, reason: 'code review found blocking bugs: ' + rv.reason };
-      }
-    } catch {} // a failing reviewer never blocks the result
-  }
-  L.checking = false;
-  if (ep !== rt.epoch || L.status !== 'running') return; // stopped meanwhile
-  L.iter++; L.reason = v.reason;
-  if (v.done) { L.status = 'done'; L.phase = 'done'; if (rt.boss) setBoss(sid, false); emitLoop(sid); return; }
-  // stalls: same reason as last time, or the worktree did not change since the last check
-  L.stalls = (L.prevReason && BL.similar(L.prevReason, v.reason)) || (tree && tree === L.prevTree) ? L.stalls + 1 : 0;
-  L.prevReason = v.reason; L.prevTree = tree; L.phase = 'build';
-  if (v.failed || L.iter >= L.max) { L.status = 'gave-up'; emitLoop(sid); return; }
-  if (L.stalls >= 3) { L.status = 'gave-up'; L.reason = 'stalled'; emitLoop(sid); return; }
-  emitLoop(sid);
-  rt.turns = 0; rt.paused = false; rt.note = (L.stalls ? BL.STALL_NOTE + '\n\n' : '') + `A check says the goal is not met yet: ${v.reason}\nGoal: ${L.goal}\n` + (rt.boss ? 'You are the boss: assign (or redo with [sub: ...]) the work that closes this gap, grade the results, and keep going until the goal is fully met.' : 'Keep working until it is fully met.') + ' If what remains needs the user (an approval, a choice, credentials), end your reply with [ask-user: your question] instead.';
-  enqueue(sid, last.from, last);
-}
-// no loop to run: boss mode ends once everything has settled
-const settle = (sid, ep) => { const rt = RT(sid); if (rt.boss && ep === rt.epoch && !rt.loop?.checking && rt.loop?.status !== 'running' && !chatBusy(sid) && !rt.paused) setBoss(sid, false); };
-ipcMain.handle('chat:loop', (_e, sid, on, max) => { const rt = RT(sid); rt.loopFlag = { on: !!on, max: Math.trunc(+max) || null }; if (!on) stopLoop(sid); return rt.loopFlag; });
-ipcMain.handle('loop:get', (_e, sid) => { const rt = RT(sid), L = rt.loop; return { flag: rt.loopFlag || { on: false, max: null }, ...(L ? loopInfo(L) : {}) }; });
-ipcMain.handle('memory:getGlobal', () => ({ path: BL.gmemFile(), text: BL.readGlobal() }));
-ipcMain.handle('memory:saveGlobal', (_e, text) => { BL.writeGlobal(String(text || '')); send('memory:update', { global: true }); return true; });
-ipcMain.handle('memory:get', (_e, sid) => ({ path: BL.memFile(cwdFor(sid)), text: BL.readMem(cwdFor(sid)) }));
-ipcMain.handle('memory:save', (_e, sid, text) => { BL.writeMem(cwdFor(sid), String(text || '')); send('memory:update', { sid }); return true; });
-
-// ---- checkpoints (rewind): a git snapshot before each agent turn; helpers in checkpoints.js ----
-const cpOf = (sid) => { const s = sessOf(sid); return s ? (s.checkpoints ||= []) : []; };
-let cpChain = Promise.resolve(); // one git operation at a time
-async function checkpoint(sid, who, trigger) {
-  const cwd = cwdFor(sid), list = cpOf(sid);
-  if (!await CP.isGit(cwd)) return;
-  const c = await CP.snapshot(cwd, sid, list, who, trigger?.text || '');
-  list.push(c); const { keep, drop } = CP.prune(list); list.splice(0, list.length, ...keep); await CP.dropRefs(cwd, drop);
-  try { store.updateSession(sid, {}); } catch {} send('checkpoint:update', { sid });
-}
-const checkpointSafe = (sid, who, trigger) => (cpChain = cpChain.then(() => checkpoint(sid, who, trigger)).catch(() => {}));
-ipcMain.handle('checkpoints:list', async (_e, sid) => { const git = await CP.isGit(cwdFor(sid)); return { git, items: git ? cpOf(sid).map((c) => ({ ...c })) : [] }; });
-ipcMain.handle('checkpoints:restore', async (_e, sid, id) => {
-  if (chatBusy(sid) || subsOf(sid).some(subLive)) throw new Error('An agent is working. Stop it before rewinding.');
-  const c = cpOf(sid).find((x) => x.id === id); if (!c) throw new Error('That checkpoint no longer exists.');
-  await (cpChain = cpChain.then(() => CP.restore(cwdFor(sid), c.sha)));
-  send('checkpoint:update', { sid }); return true;
-});
-
+// Opt-in: only when launched with RELAY_UI (the demo-ui renderer, which turns these lines into child chats)
+const RELAY_UI_HINT = 'You are running inside Relay. To create a subagent (a new parallel Relay chat), output a line exactly: `@spawn <short name> [agent]: <full task prompt>` - one line per subagent; [agent] is optional and one of claude, codex, antigravity (use it whenever the user names an agent, e.g. `@spawn reviewer [codex]: ...`). Do this instead of writing agent definition files or asking questions when the user asks for a subagent/helper/another agent. Relay starts it immediately and shows it as your child. Your surroundings: Relay is a desktop app where each project has a canvas of agent chats (you are one pane), an Artifacts board (files and localhost previews you create show up there automatically) and a Vault: the project long-term memory, organised in named bubbles holding files, folders, images and notes. The current vault contents are listed below. To save something to the vault, output a line exactly: `@vault <bubble name>: <absolute file or folder path>` (the bubble is created if missing; e.g. save an image you generated), or `@note <bubble name>: <text to remember>`. When the user says vault, they mean this Relay Vault - use these lines, do not search the repo for it. Save any file you generate for the user (images, docs, exports) inside the project folder (e.g. .relay/artifacts/) and print its absolute path on its own line - Relay shows it as an artifact with a preview. Never end messages with [done] or similar status tags. To get an image or other work from another agent, @spawn it and tell it to end its answer with the @vault line.';
 async function ask(sid, who, trigger, isLead) {
-  startCmd(sid);
-  const rt = RT(sid), ep = rt.epoch, msgs = () => store.getSession(sid).messages, startLen = msgs().length, note = rt.note; rt.note = null;
+  const rt = RT(sid), ep = rt.epoch, msgs = () => store.getSession(sid).messages, startLen = msgs().length;
     try {
-      await checkpointSafe(sid, who, trigger);
-      { const L = rt.loop; if (L?.status === 'running') { if (!L.base) L.base = cpOf(sid).at(-1)?.sha || ''; if (L.phase === 'test' || L.phase === 'review' || (L.phase === 'plan' && L.iter > 0)) { L.phase = 'build'; emitLoop(sid); } } }
       if (!snapTaken.has(sid)) { snapTaken.add(sid); panels.snapshot(sid)?.catch?.(()=>{}); }
-      const spread=isSpreader(sid) || !!rt.remote;
+      const spread=isSpreader(sid);
       const result = await seatRun(sid,who,'coding',(_stand,state)=>{
         const session=store.getSession(sid);
-        return (easyModeOn(sid)?SPREAD_ASK+'\n\n':'')+extras(sid,note,state.engine)+normalPrompt(session,who,state.resumed);
+        if (process.env.RELAY_UI) {
+          const inventory={projectId:session.projectId,requestingChat:sid,chats:store.listSessions(session.projectId).map(c=>({id:c.id,title:c.title,bio:store.getSession(c.id).bio||'',canvases:(rt.relayCanvas||[]).filter(g=>g.sessionIds?.includes(c.id)).map(g=>({id:g.id,name:g.name}))})),canvases:rt.relayCanvas||[]};
+          // A co-work partner cannot read this computer's context files; preserve its existing inline context.
+          if (state.remote) return RELAY_UI_HINT+'\n\n'+vault.summary(session.projectId)+require('./demo-ui/management').instructions(inventory)+(easyModeOn(sid)?SPREAD_ASK+'\n\n':'')+normalPrompt(session,who,state.resumed);
+          const protocol=require('./demo-ui/management').instructions({}).split('\nCurrent inventory')[0];
+          const context=require('./prompt-context').prepareContext({dataDir:DATA,session,inventory,guide:RELAY_UI_HINT+'\n\n'+protocol,workflow:easyModeOn(sid)?SPREAD_ASK:''});
+          return normalPrompt(session,who,state.resumed,{efficient:true,context});
+        }
+        return (easyModeOn(sid)?SPREAD_ASK+'\n\n':'')+normalPrompt(session,who,state.resumed);
       },trigger,{spread,easyCode:easyModeOn(sid),onTodos: list => {
-        // the agent's todo list drives the progress bar, and in boss/loop mode the live plan
-        if (ep === rt.epoch && (rt.boss || rt.loop?.status === 'running' || sessOf(sid)?.plan?.some((x) => x.status !== 'done'))) setPlan(sid, BL.todoPlan(list));
+        // the agent's todo list drives the progress bar
         if (ep === rt.epoch) setReqs(sid,{items:list.map(x=>({t:x.t,done:x.done,...(x.now && {by:who,pct:50})})),requestAt:trigger?.at});
       },onProgress: text => {
         if (ep === rt.epoch && !rt.paused) post(sid,who,text,null,null,{progress:true});
       }});
       if (ep !== rt.epoch) return {next:[]};
-      result.text = takeTags(sid, who, result.text, result.said);
       const asked=(easyModeOn(sid)||/\[ask-user/i.test(result.text))?parseTurn(result.text,result.prov || who):null, from=result.prov || who;
       const msg = post(sid,from,asked?.askUser?asked.text:result.text,null,result.attachments,{activity:result.activity || [],usage:result.usage,route:result.rd?.meta,...(result.peer && {peer:result.peer}),...(asked?.askUser && {askUser:true,options:asked.options || []})});
       if (result.usage) send('agent:usage',{sid,who,...result.usage});
@@ -787,15 +578,15 @@ function enqueue(sid, who, trigger, after, lead, options = {}) {
 // Crash/close safety: which agents were working and the wrap-up state live on the session, so a restart picks the work back up.
 let restoringSessions = true; // Startup queue reads wait until interrupted runs are restored.
 let quitting = false; // quitting kills runs; don't let those kills erase the saved state
-function saveResume(sid) {
-  if (quitting || restoringSessions) return;
+function saveResume(sid, strict = false) {
+  if (quitting || restoringSessions) { if (strict) throw Error('Cannot save chats while Relay is starting or closing.'); return; }
   const rt = RT(sid), who = AGENT_NAMES.filter((a) => rt.lanes[a].busy || rt.lanes[a].next);
-  try { store.updateSession(sid, { resume: (who.length || rt.selectionTrigger) ? { who, selectionTrigger:rt.selectionTrigger || null, wrapping: !!rt.wrapping, requests: rt.requests || [], reviewRequestAt: rt.reviewRequestAt || null, building: !!rt.building, by: rt.restartBy || null, restarts: rt.restarts || 0 } : null }); } catch {}
+  try { store.updateSession(sid, { resume: (who.length || rt.selectionTrigger) ? { who, selectionTrigger:rt.selectionTrigger || null, wrapping: !!rt.wrapping, requests: rt.requests || [], reviewRequestAt: rt.reviewRequestAt || null, building: !!rt.building, by: rt.restartBy || null, restarts: rt.restarts || 0 } : null }); } catch (error) { if (strict) throw error; }
 }
 const isRelay = (sid) => path.resolve(cwdFor(sid)) === path.resolve(__dirname);
 // Planned restart: save every chat's working state, relaunch, and resumeSessions() picks it all back up
-function saveAllResume(by) {
-  for (const meta of store.listSessions()) { const rt = rts.get(meta.id); if (rt) { rt.restartBy = by; if (by !== 'you') rt.restarts = (rt.restarts || 0) + 1; saveResume(meta.id); } }
+function saveAllResume(by, strict = false) {
+  for (const meta of store.listSessions()) { const rt = rts.get(meta.id); if (rt) { rt.restartBy = by; if (by !== 'you') rt.restarts = (rt.restarts || 0) + 1; saveResume(meta.id, strict); } }
   quitting = true;
 }
 function restartRelay(by) {
@@ -838,29 +629,26 @@ const subsOf = (sid) => {
   return s.subs;
 };
 const subPush = (r) => { send('subagent:update', { ...r }); syncBusy(); try { store.updateSession(r.sid, { subs: subsOf(r.sid) }); } catch {} };
-function spawnSubs(sid, owner, list, parent = RT(sid).bossRun || null, depth = 1) {
+function spawnSubs(sid, owner, list) {
   const now = Date.now();
   for (const { title, task } of list) {
-    const r = { id: 's' + now.toString(36) + Math.random().toString(36).slice(2, 6), sid, owner, parent, depth, title, task, model: '', effort: '', status: 'queued', started: now, ended: 0, tokensIn: 0, tokensOut: 0, cost: 0, result: '', attempt: 1, strikes: 0, verdict: null, feedback: '', history: [] };
+    const r = { id: 's' + now.toString(36) + Math.random().toString(36).slice(2, 6), sid, owner, title, task, model: '', effort: '', status: 'queued', started: now, ended: 0, tokensIn: 0, tokensOut: 0, cost: 0, result: '' };
     subsOf(sid).push(r); subPush(r);
   }
   pumpSubs(sid);
 }
 function pumpSubs(sid) {
   const all = subsOf(sid);
-  let n = all.filter((r) => r.status === 'running' && r.kind !== 'native').length;
+  let n = all.filter((r) => r.status === 'running').length;
   for (const r of all) if (n < limit('subagents') && r.status === 'queued') { n++; runSub(r); }
 }
 async function runSub(r) {
   const rt = RT(r.sid), ep = rt.epoch;
-  const st = r.verdict === 'redo' ? BL.strikeStep(r.strikes) : null, phase = st?.phase || 'other'; let ov; // strike 2: the stronger 'coding' route at high effort
-  if (st?.effort) { const cm = routeFor(provOf(r.owner) || r.owner, 'coding').meta; if (cm.model) ov = { model: cm.model, effort: st.effort }; }
-  let rd = routeFor(provOf(r.owner) || r.owner, phase), prov = r.owner;
-  r.status = 'running'; r.started = Date.now(); r.model = rd.meta.model || ''; r.effort = rd.meta.effort || ''; subPush(r); planSub(r, 'doing');
-  const nest = rt.boss && r.depth < 2;
-  const mk = (s) => `${forcedLine()}${BL.memBlock(cwdFor(r.sid))}You are a subagent of @${r.owner}, working in the same project folder as a part of a bigger build. Your task: ${r.title}\n\n${r.task}${st ? BL.redoBlock(r) : ''}\n\nDo only this task. ${editsOn(r.sid) ? '' : 'You cannot edit files; report what you found. '}Share short, plain-language progress updates as you work: what you are checking, useful findings and changes. Keep your final reply under 5 lines with a summary of the diff (files and what changed). ${nest ? 'You may delegate a sub-piece with a line [sub: short title | complete task] (max 3, only if it truly is independent work). Otherwise no tags, no questions.' : 'No tags, no questions.'}${s ? '\n\n' + standIn(r.owner).trim() : ''}`;
+  let rd = routeFor(provOf(r.owner) || r.owner, 'other'), prov = r.owner;
+  r.status = 'running'; r.started = Date.now(); r.model = rd.meta.model || ''; r.effort = rd.meta.effort || ''; subPush(r);
+  const mk = (s) => `${forcedLine()}You are a subagent of @${r.owner}, working in the same project folder as a part of a bigger build. Your task: ${r.title}\n\n${r.task}\n\nDo only this task. ${editsOn(r.sid) ? '' : 'You cannot edit files; report what you found. '}Share short, plain-language progress updates as you work: what you are checking, useful findings and changes. Keep your final reply under 5 lines with a summary of the diff (files and what changed). No tags, no questions.${s ? '\n\n' + standIn(r.owner).trim() : ''}`;
   let res, err = '';
-  try { res = await seatRun(r.sid, r.owner, phase, mk, null, { quiet: true, routeOverride: ov, onProgress:chatProgress(r.sid,r.owner,r.title,rd.meta,()=>r.status==='running'), sub: r.id }); rd = res.rd; prov = res.prov; r.model = rd.meta.model || r.model; r.effort = rd.meta.effort || r.effort; }
+  try { res = await seatRun(r.sid, r.owner, 'other', mk, null, { quiet: true, onProgress:chatProgress(r.sid,r.owner,r.title,rd.meta,()=>r.status==='running'), sub: r.id }); rd = res.rd; prov = res.prov; r.model = rd.meta.model || r.model; r.effort = rd.meta.effort || r.effort; }
   catch (e) {
     const activeDowns = [down.claude, down.codex, down.antigravity].filter(t => t > Date.now());
     const until = activeDowns.length ? Math.min(...activeDowns) : Math.min(down.claude || Infinity, down.codex || Infinity);
@@ -868,16 +656,15 @@ async function runSub(r) {
   }
   if (r.status === 'stopped') { pumpSubs(r.sid); return drainUserQueue(r.sid); }
   r.ended = Date.now();
-  if (res && nest) { const k = require('./turn').parseSubs(res.text); if (k.subs.length) { res.text = k.text.trim(); spawnSubs(r.sid, r.owner, k.subs, r.id, r.depth + 1); } }
   if (res) { r.files = [...new Set((res.activity || []).filter((a) => ['create', 'edit', 'delete'].includes(a.kind)).map((a) => a.abs || a.file).filter(Boolean))]; r.status = 'done'; r.result = res.text; r.model = res.usage.model || r.model; r.tokensIn = res.usage.input + res.usage.cached; r.tokensOut = res.usage.output; r.cost = res.usage.cost; }
   else {
     const failure = formatFailureInfo(err, r.owner);
     failure.title = `Subagent "${r.title}" failed`;
     r.status = 'failed'; r.result = failure.message;
   }
-  subPush(r); planSub(r, res ? 'done' : 'todo');
+  subPush(r);
   let m;
-  if (res) { m = post(r.sid, r.owner, res.text, null, res.attachments, { sub: r.title, ...(res.activity?.length && { activity: res.activity }), usage: res.usage, ...(prov !== r.owner && { via: prov }), route: { phase, model: r.model, effort: r.effort } }); send('agent:usage', { sid: r.sid, who: r.owner, ...res.usage }); }
+  if (res) { m = post(r.sid, r.owner, res.text, null, res.attachments, { sub: r.title, ...(res.activity?.length && { activity: res.activity }), usage: res.usage, ...(prov !== r.owner && { via: prov }), route: { phase: 'other', model: r.model, effort: r.effort } }); send('agent:usage', { sid: r.sid, who: r.owner, ...res.usage }); }
   else {
     const failure = formatFailureInfo(err, r.owner);
     failure.title = `Subagent "${r.title}" failed`;
@@ -885,7 +672,7 @@ async function runSub(r) {
   }
   pumpSubs(r.sid);
   // wake the owner once its last subagent is in; counts toward maxTurns like any turn
-  if (ep === rt.epoch && !subsOf(r.sid).some((x) => x.owner === r.owner && x.kind !== 'native' && subLive(x))) { if (rt.boss) rt.note = bossNote(r.sid); enqueue(r.sid, r.owner, m); }
+  if (ep === rt.epoch && !subsOf(r.sid).some((x) => x.owner === r.owner && subLive(x))) enqueue(r.sid, r.owner, m);
   drainUserQueue(r.sid); // no-op while a lane or another sub is still busy
 }
 function stopSub(r) {
@@ -899,7 +686,6 @@ ipcMain.handle('subagents:list', (_e, sid) => subsOf(sid).map(r => ({...r})));
 ipcMain.handle('subagents:retry', (_e, id) => {
   for (const session of store.listSessions()) {
     const sub = subsOf(session.id).find(r => r.id === id);
-    if (sub?.kind === 'native') return; // Claude Code's own subagent: cannot be rerun on its own
     if (sub) return spawnSubs(sub.sid, sub.owner, [{title:sub.title, task:sub.task}]);
   }
   throw new Error('This subagent no longer exists.');
@@ -907,7 +693,6 @@ ipcMain.handle('subagents:retry', (_e, id) => {
 ipcMain.handle('subagents:stop', (_e, id) => {
   for (const session of store.listSessions()) {
     const sub = subsOf(session.id).find(r => r.id === id);
-    if (sub?.kind === 'native') return; // ends with its owning run
     if (sub) return stopSub(sub);
   }
 });
@@ -919,7 +704,7 @@ ipcMain.handle('sessions:working', () => workingIds());
 
 async function pump(sid, who) {
   // Supercode chats run until the user says "wrap up" (or the team goes idle); a single agent keeps the maxTurns cap
-  const rt = RT(sid), lane = rt.lanes[who], ep = rt.epoch, max = supercodeOn(sid) ? Infinity : rt.boss ? 40 : Math.max(1, +settings.maxTurns || 4);
+  const rt = RT(sid), lane = rt.lanes[who], ep = rt.epoch, max = supercodeOn(sid) ? Infinity : Math.max(1, +settings.maxTurns || 4);
   let completed=null;
   lane.busy = true; sendWorking(); saveResume(sid); // saved as it starts: closing Relay mid-turn still knows who was working
   while (lane.next && ep === rt.epoch) {
@@ -943,7 +728,6 @@ async function pump(sid, who) {
   }
   lane.busy = false; saveResume(sid); sendWorking();
   drainUserQueue(sid);
-  loopCheck(sid, ep).then(() => settle(sid, ep)).catch(() => {});
   if(canNotifyComplete({msg:completed,busy:chatBusy(sid),queued:!!userQueues.get(sid)?.length,cancelled:ep!==rt.epoch || rt.paused || quitting})) alerts.notify('complete',{sid,from:completed.from,text:completed.text});
 }
 
@@ -965,6 +749,19 @@ ipcMain.handle('usage:scan', (_e, fresh) => {
 ipcMain.handle('usage:quota', () => require('./quota').readQuota());
 
 ipcMain.handle('chat:history', (_e, sid) => store.getSession(sid).messages);
+// artifact preview for a file outside the project: allowed only when that exact absolute path appears in this chat's own messages
+function reportedArtifact(sid, p) {
+  p = String(p || '');
+  const messages = store.getSession(sid)?.messages || [];
+  if (!path.isAbsolute(p)) {
+    const matches = [...new Set(messages.flatMap(m => (m.activity || []).filter(x => (x.kind === 'create' || x.kind === 'edit') && x.file === p && path.isAbsolute(x.abs || '')).map(x => x.abs)))];
+    if (matches.length === 1) p = matches[0];
+  }
+  if (!path.isAbsolute(p) || !(store.getSession(sid)?.messages || []).some(m => String(m.text || '').includes(p) || (m.activity || []).some(x => (x.kind === 'create' || x.kind === 'edit') && x.abs === p))) throw new Error('This file was not reported by this chat.');
+  return p;
+}
+ipcMain.handle('art:read', (_e, sid, p) => { try { return require('./content-reader')(reportedArtifact(sid, p)); } catch (e) { return { error: e.code === 'ENOENT' ? 'This file is missing. It may have been moved or deleted.' : e.message }; } });
+ipcMain.handle('art:open', async (_e, sid, p) => { try { p = reportedArtifact(sid, p); fs.statSync(p); return (await require('electron').shell.openPath(p)) || true; } catch (e) { return { error: e.message }; } });
 ipcMain.handle('chat:export', async (event, sid) => {
   const session = store.getSession(sid);
   const markdown = require('./chat-export')(session);
@@ -979,7 +776,7 @@ ipcMain.handle('chat:export', async (event, sid) => {
 // per-session settings the chat header needs: title, lead (falls back to the global default), project
 ipcMain.handle('chat:info', (_e, sid) => {
   const s = store.getSession(sid), p = store.listProjects().find((x) => x.id === s.projectId);
-  return { shared: room?.sid === sid ? room.role : null, cowork: !!s.cowork, spend: s.spend || null, reqs: s.reqs || null, supercode:false, easyMode:easyModeOn(sid), chatModels:s.chatModels || {}, chatEffort:s.chatEffort || 'low', mode: modeOf(sid), bypass: bypass.has(sid), title: s.title, lead: s.lead || settings.lead || 'claude', project: p && { name: p.name, path: p.path } };
+  return { shared: room?.sid === sid ? room.role : null, cowork: !!s.cowork, spend: s.spend || null, reqs: s.reqs || null, supercode:false, easyMode:easyModeOn(sid), chatModels:s.chatModels || {}, chatEffort:s.chatEffort || 'low', mode: modeOf(sid), bypass: bypass.has(sid), bio: s.bio || '', title: s.title, lead: s.lead || settings.lead || 'claude', project: p && { name: p.name, path: p.path } };
 });
 // End task: stop the agents, drop the requirements and close the task (know-how stays), so the next message starts fresh
 ipcMain.handle('chat:endTask', (_e, sid) => {
@@ -1010,85 +807,30 @@ const saveSettings = () => writeText(SETTINGS_FILE, JSON.stringify(settings, nul
 const coworkFs = require('./cowork-fs');
 const COWORK_DIR = path.join(DATA, 'cowork'), UNDO_DIR = path.join(COWORK_DIR, 'undo'), ROOMS_DIR = path.join(COWORK_DIR, 'rooms'), SCRATCH_DIR = path.join(COWORK_DIR, 'scratch');
 let pendingRoom = null, change = null; // pendingRoom: invite sent/received but not accepted; change: partner edits being grouped for Undo
-const lendOf = (p) => p === 'claude' ? settings.coworkLend?.claude !== false : p === 'codex' && settings.coworkLend?.codex === true;
-const coworkState = () => ({ ...cowork.status(), lend: { claude: lendOf('claude'), codex: lendOf('codex') }, lendable: { claude: true, codex: true }, server: settings.coworkServer === true, room: room && { role: room.role, sid: room.sid, peerBusy: room.peerBusy, ready: room.ready }, pending: !!pendingRoom });
+const lendOf = (p) => p === 'claude' && settings.coworkLend?.[p] !== false; // only Claude can be locked to text-only; Codex is never lent // per-provider switch for lending this user's own subscription; on until switched off
+const coworkState = () => ({ ...cowork.status(), lend: { claude: lendOf('claude'), codex: false }, lendable: { claude: true, codex: false }, server: settings.coworkServer === true, room: room && { role: room.role, sid: room.sid, peerBusy: room.peerBusy }, pending: !!pendingRoom });
 const cowork = createCowork({
-  sharedRuns: true,
-  backgroundRuns: true,
-  cancel: (rid) => {
-    if (workspaces.cancel(rid)) return;
-    if (room?.rid !== rid || !room.runBusy) return;
-    room.runCancelled = true;
-    for (const p of procs.values()) if (p.sid === room.sid && p.sub === 'cowork') killProc(p, true);
-  },
   name: () => prof().name,
   sharing: () => lendOf('claude') || lendOf('codex'),
   lends: (p) => lendOf(p),
   quota: () => require('./quota').readQuota().catch(() => ({})),
-  onChange: () => { if (!cowork.linked()) { workspaces.disconnect(); if (room) endRoom(false); } send('cowork:state', coworkState()); },
-  onMessage: (m, from) => { if (!workspaces.message(m)) onRoomMessage(m, from); },
+  onChange: () => { if (room && !cowork.linked()) endRoom(false); send('cowork:state', coworkState()); },
+  onMessage: (m, from) => onRoomMessage(m, from),
   recent: () => settings.coworkRecent || [],
   onJoined: (addr) => { settings.coworkRecent = [addr, ...(settings.coworkRecent || []).filter((x) => x !== addr)].slice(0, 3); saveSettings(); },
   publicAddr: () => settings.coworkPublic || '',
-  async serve(provider, prompt, { roomId, workspaceId, attachments } = {}) {
-    if (!lendOf(provider)) throw new Error(`Your partner is not sharing their ${provider} right now.`);
+  async serve(provider, prompt) {
     if (isDown(provider)) throw new Error(`${provider} is not available on your partner's machine right now.`);
-    const rd = routeFor(provider, 'coding');
-    if (roomId || workspaceId) {
-      const background = !!workspaceId, active = background ? workspaces.incoming(workspaceId) : room;
-      if (!active || (!background && active.rid !== roomId)) throw new Error('This project copy is no longer active. Retry the turn.');
-      if (active.error) throw new Error(active.error);
-      if (!active.ready) throw new Error('The shared project is still syncing. Try again when it finishes.');
-      if (active.runBusy || (active.sid && localBusy(active.sid))) throw new Error('Your partner’s agent is busy. Try again when it finishes.');
-      active.runBusy = true; active.runCancelled = false; if (!background) syncBusy();
-      try {
-        const files = unpackFiles(attachments);
-        const historyFiles = (active.sid && sessOf(active.sid)?.messages || []).flatMap(m => m.attachments || []);
-        const localFiles = [...historyFiles, ...files].filter(f => f.path).map(f => `${f.name}: ${f.path}`).join('\n');
-        const r = await PROV[provider](`You are working in a project copy for your partner. Your local project root is ${active.root}. Resolve project files relative to this folder; paths in the conversation may refer to the other computer. Your file edits are returned to your partner.\n\n${prompt}${localFiles ? '\n\nAttachments on THIS computer (use these paths instead of upload paths in the conversation):\n' + localFiles : ''}`, { attachments: files }, { cwd: active.root, sid: active.sid, quiet: true, nativeCode: true, route: rd, sub: background ? 'cowork:' + workspaceId : 'cowork', isCancelled: () => (background ? workspaces.incoming(workspaceId) !== active : room !== active) || active.runCancelled || !lendOf(provider) });
-        return { text: r.text, usage: r.usage };
-      } finally {
-        if (background) workspaces.completeIncoming(workspaceId);
-        else if (room === active) { active.sync.flush(); active.runBusy = false; syncBusy(); drainUserQueue(active.sid); }
-      }
-    }
-    if (provider === 'codex') throw new Error('Start a shared chat first so your partner’s Codex can edit the shared project.');
     fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+    const rd = routeFor(provider, 'coding');
     const r = await PROV[provider](prompt, null, { cwd: SCRATCH_DIR, quiet: true, readonly: true, textOnly: true, safeReview: true, nativeCode: true, route: rd, sub: 'cowork' });
     return { text: r.text, usage: r.usage };
   },
 });
-const workspaces = require('./cowork-workspace').createWorkspaces({
-  dir: path.join(COWORK_DIR, 'background'),
-  send: message => cowork.send(message),
-  cancel: id => { for (const process of procs.values()) if (process.sub === 'cowork:' + id) killProc(process, true); },
-  onError: error => { for (const [sid, rt] of rts) if (rt.borrowedWorkspace) post(sid, 'system', `Background file transfer: ${error.message}`, null, null, { muted: true }); },
-  onFinish: ({ sid, author, id, entries, conflicts }) => {
-    if (!sessOf(sid)) return;
-    if (entries.length) {
-      const changeId = 'c' + id;
-      coworkFs.saveChange(UNDO_DIR, changeId, { author, sid, at: Date.now() }, entries);
-      post(sid, 'system', `${author}'s AI changed ${entries.length} file${entries.length === 1 ? '' : 's'}: ${entries.slice(0, 4).map(e => e.rel).join(', ')}`, null, null, { coworkUndo: changeId });
-    }
-    if (conflicts.length) post(sid, 'system', `Kept your newer local edits in ${conflicts.map(f => f.rel).join(', ')}. Partner versions are saved at ${conflicts.filter(f => f.path).map(f => f.path).join(', ') || 'no file: the partner deleted it'}.`, null, null, { muted: true });
-  },
-});
 const REMOTE_NOTE = "You are answering for a teammate whose project files you cannot see or edit. Work only from the conversation below and reply in text (code in fenced blocks); never claim you changed their files.\n\n";
-async function remoteRun(sid, seat, mkPrompt, trigger) {
+async function remoteRun(sid, seat, mkPrompt) {
   const user = cowork.peerName(), rd = routeFor(seat, 'coding');
-  const shared = room?.sid === sid;
-  if (shared && !cowork.status().peer?.sharedRuns) throw new Error('Your partner needs to update Relay to run agents with shared file edits.');
-  if (shared && !room.ready) throw new Error('The shared project is still syncing. Try again when it finishes.');
-  const background = !shared && cowork.status().peer?.backgroundRuns;
-  if (seat === 'codex' && !shared && !background) throw new Error('Update both clients to use background Codex borrowing.');
-  if (shared) room.sync.flush();
-  const active = shared ? room : null;
-  let r;
-  const workspaceId = background ? workspaces.start({ root: cwdFor(sid), sid, author: user }) : null;
-  if (workspaceId) RT(sid).borrowedWorkspace = workspaceId;
-  if (active) active.outgoing = true;
-  try { r = await cowork.request(seat, (shared || background ? '' : REMOTE_NOTE) + mkPrompt(false, { resumed: false }), active || workspaceId ? { roomId: active?.rid, workspaceId, attachments: packFiles(trigger?.attachments) } : {}); }
-  finally { if (active) active.outgoing = false; if (workspaceId) { if (RT(sid).borrowedWorkspace === workspaceId) RT(sid).borrowedWorkspace = null; const completed = workspaces.finish(workspaceId); if (completed?.error) throw new Error(`Background file transfer failed: ${completed.error}`); } }
+  const r = await cowork.request(seat, REMOTE_NOTE + mkPrompt(false, { resumed: false, remote: true }));
   addSpend(sid, `${seat}@${user}`, r.usage); // shown per user in the chat's spend strip
   send('agent:usage', { sid, who: seat, ...r.usage });
   return { text: r.text, said: [], attachments: [], activity: [], usage: r.usage, prov: seat, rd, peer: user };
@@ -1118,7 +860,7 @@ function unpackFiles(files) {
 }
 const packMsg = (m) => { const { attachments, activity, files, ...rest } = m; return { ...rest, ...(attachments?.length && { attachments: packFiles(attachments) }), ...(m.from === 'user' && !m.author && { author: prof().name }) }; };
 function shareMsg(m) { toPeer({ t: 'msg', m: packMsg(m) }); }
-function syncBusy() { if (!room) return; const b = !!room.runBusy || localBusy(room.sid); if (b !== room.lastBusy) { room.lastBusy = b; toPeer({ t: 'busy', busy: b }); } }
+function syncBusy() { if (!room) return; const b = localBusy(room.sid); if (b !== room.lastBusy) { room.lastBusy = b; toPeer({ t: 'busy', busy: b }); } }
 function shareQueue(sid) { if (room?.sid === sid) toPeer({ t: 'queue', items: (userQueues.get(sid) || []).map((i) => ({ text: String(i.text || '').slice(0, 120), n: (i.files || []).length })) }); }
 
 // Partner edits arrive continuously; group them into one change set (4 s quiet) so the chat shows one Undo per burst of work.
@@ -1136,16 +878,13 @@ function closeChange() {
   post(c.sid, 'system', `${c.author}'s AI changed ${names.length} file${names.length === 1 ? '' : 's'}: ${list}`, null, null, { coworkUndo: id, remote: true });
 }
 function endRoom(notify) {
-  const pendingSid = pendingRoom?.sid;
   pendingRoom = null;
-  if (!room) { send('cowork:state', coworkState()); if (pendingSid) drainUserQueue(pendingSid); return; }
-  if (room.outgoing) cowork.cancel(room.rid);
+  if (!room) return send('cowork:state', coworkState());
   closeChange(); room.sync.close();
   const r = room; room = null;
-  for (const p of procs.values()) if (p.sid === r.sid && p.sub === 'cowork') killProc(p, true);
   if (notify) toPeer({ t: 'room-end' });
   post(r.sid, 'system', 'Shared chat ended. This chat is no longer synced.', null, null, { muted: true, remote: true });
-  send('cowork:state', coworkState()); drainUserQueue(r.sid);
+  send('cowork:state', coworkState());
 }
 // Guest side: the host invited us. Ask first, then keep a disposable copy of the project in our own data folder.
 async function offerRoom(m, from) {
@@ -1161,17 +900,16 @@ async function offerRoom(m, from) {
     const project = store.addProject(root, `${proj} (shared by ${from})`);
     let sid = store.listSessions().map((s) => s.id).find((id) => sessOf(id)?.coworkRoom === key);
     if (sid) store.clearSession(sid); else { sid = store.createSession(project.id, title).id; store.updateSession(sid, { coworkRoom: key }); }
-    room = { role: 'guest', sid, rid: m.rid, root, ready: false, peerBusy: false, lastBusy: false, sync: coworkFs.createSync({ root, send: toPeer, allowSnap: true }) };
+    room = { role: 'guest', sid, root, peerBusy: false, lastBusy: false, sync: coworkFs.createSync({ root, send: toPeer, allowSnap: true }) };
     toPeer({ t: 'room-ok' });
     send('cowork:state', coworkState());
-    send('cowork:open', sid); // both clients land in the same chat
   } catch (e) { toPeer({ t: 'room-no' }); }
 }
 // Host side: the guest accepted. Send the project copy, the recent chat, then start watching for edits.
 function startHostRoom() {
   const { sid } = pendingRoom; pendingRoom = null;
   try {
-    room = { role: 'host', sid, rid: sid, ready: true, root: cwdFor(sid), peerBusy: false, lastBusy: false, sync: coworkFs.createSync({ root: cwdFor(sid), send: toPeer }) };
+    room = { role: 'host', sid, root: cwdFor(sid), peerBusy: false, lastBusy: false, sync: coworkFs.createSync({ root: cwdFor(sid), send: toPeer }) };
     room.sync.snapshot();
     for (const m of (sessOf(sid)?.messages || []).slice(-100)) toPeer({ t: 'msg', hist: true, m: packMsg(m) });
     room.sync.watch(); syncBusy(); shareQueue(sid);
@@ -1180,14 +918,14 @@ function startHostRoom() {
     toPeer({ t: 'room-end' }); try { room?.sync.close(); } catch {} room = null;
     post(sid, 'system', `Could not share this chat: ${e.message}`, null, null, { muted: true, remote: true });
   }
-  send('cowork:state', coworkState()); drainUserQueue(sid);
+  send('cowork:state', coworkState());
 }
 const MSG_KEYS = ['progress', 'sub', 'via', 'route', 'usage', 'askUser', 'options', 'optionInfo', 'important', 'lead', 'muted', 'failure', 'providers', 'viaAuto', 'auto'];
 const AGENT_FROM = /^(claude|codex|antigravity)(:[\w-]{1,30})?$/;
 function onRoomMessage(m, from) {
   if (m.t === 'room') return offerRoom(m, from);
   if (m.t === 'room-ok' && pendingRoom && !pendingRoom.guest) return startHostRoom();
-  if (m.t === 'room-no' && pendingRoom && !pendingRoom.guest) { const sid = pendingRoom.sid; pendingRoom = null; post(sid, 'system', `${from} declined the shared chat.`, null, null, { muted: true, remote: true }); send('cowork:state', coworkState()); drainUserQueue(sid); return; }
+  if (m.t === 'room-no' && pendingRoom && !pendingRoom.guest) { const sid = pendingRoom.sid; pendingRoom = null; post(sid, 'system', `${from} declined the shared chat.`, null, null, { muted: true, remote: true }); return send('cowork:state', coworkState()); }
   if (!room) return;
   if (m.t === 'msg') {
     const x = m.m;
@@ -1196,15 +934,15 @@ function onRoomMessage(m, from) {
     for (const k of MSG_KEYS) if (x[k] !== undefined) extra[k] = x[k];
     if (typeof x.at === 'number') extra.at = x.at;
     if (x.from === 'user') extra.author = from;
-    if (agent && x.peer !== prof().name) { extra.peer = from; if (x.usage && typeof x.usage === 'object' && !m.hist) addSpend(room.sid, `${x.from.split(':')[0]}@${from}`, x.usage); }
+    if (agent) { extra.peer = from; if (x.usage && typeof x.usage === 'object' && !m.hist) addSpend(room.sid, `${x.from.split(':')[0]}@${from}`, x.usage); }
     const reply = x.replyTo && typeof x.replyTo === 'object' ? { from: String(x.replyTo.from || ''), at: +x.replyTo.at || 0, text: String(x.replyTo.text || '').slice(0, 200) } : null;
     return post(room.sid, x.from, String(x.text || '').slice(0, 1e5), reply, unpackFiles(x.attachments), extra);
   }
   if (m.t === 'fs') {
     if (m.error) post(room.sid, 'system', `Sync problem on ${from}'s side: ${String(m.error).slice(0, 200)}`, null, null, { muted: true, remote: true });
     const applied = room.sync.apply(m);
-    if (m.snapEnd && room.role === 'guest') { room.sync.watch(); room.ready = true; send('cowork:state', coworkState()); drainUserQueue(room.sid); }
-    if (room.ready && applied.length) noteChange(applied);
+    if (m.snapEnd && room.role === 'guest') room.sync.watch();
+    if (room.role === 'host' && applied.length) noteChange(applied);
   } else if (m.t === 'typing') send('cowork:typing', { sid: room.sid, name: from });
   else if (m.t === 'busy') { room.peerBusy = !!m.busy; send('cowork:state', coworkState()); if (!room.peerBusy) drainUserQueue(room.sid); }
   else if (m.t === 'queue') send('cowork:peerQueue', { sid: room.sid, name: from, items: (Array.isArray(m.items) ? m.items : []).slice(0, 10).map((i) => ({ text: String(i?.text || '').slice(0, 120), n: +i?.n || 0 })) });
@@ -1228,9 +966,7 @@ ipcMain.handle('cowork:stop', () => { endRoom(true); cowork.stop(); return cowor
 ipcMain.handle('cowork:leave', () => { endRoom(true); cowork.leave(); return coworkState(); });
 ipcMain.handle('cowork:lend', (_e, provider, on) => {
   if (provider !== 'claude' && provider !== 'codex') throw new Error('Unknown provider');
-  settings.coworkLend = { ...settings.coworkLend, [provider]: !!on };
-  if (!on) for (const p of procs.values()) if (p.sub?.startsWith('cowork') && p.label.startsWith(provider)) killProc(p, true);
-  saveSettings(); cowork.sharingChanged(); send('cowork:state', coworkState()); return coworkState();
+  settings.coworkLend = { ...settings.coworkLend, [provider]: !!on }; saveSettings(); cowork.sharingChanged(); send('cowork:state', coworkState()); return coworkState();
 });
 ipcMain.handle('cowork:typing', (_e, sid) => { if (room?.sid === sid) toPeer({ t: 'typing' }); });
 ipcMain.handle('cowork:unshare', () => { endRoom(true); return coworkState(); });
@@ -1242,7 +978,7 @@ ipcMain.handle('cowork:share-chat', async (e, sid) => {
   if (r.response !== 0) return coworkState();
   pendingRoom = { sid };
   toPeer({ t: 'room', rid: sid, title: sessOf(sid)?.title, project: path.basename(p) });
-  setTimeout(() => { if (pendingRoom?.sid === sid) { pendingRoom = null; post(sid, 'system', `${name} did not answer the shared chat invite.`, null, null, { muted: true, remote: true }); send('cowork:state', coworkState()); drainUserQueue(sid); } }, 60000).unref?.();
+  setTimeout(() => { if (pendingRoom?.sid === sid) { pendingRoom = null; post(sid, 'system', `${name} did not answer the shared chat invite.`, null, null, { muted: true, remote: true }); send('cowork:state', coworkState()); } }, 60000).unref?.();
   send('cowork:state', coworkState()); return coworkState();
 });
 ipcMain.handle('cowork:undo', (_e, id) => {
@@ -1253,7 +989,32 @@ ipcMain.handle('cowork:undo', (_e, id) => {
   post(ch.sid, 'system', `Undid ${r.restored.length} file${r.restored.length === 1 ? '' : 's'} from ${ch.author}'s changes${r.skipped.length ? ` (kept ${r.skipped.length} you changed since: ${r.skipped.slice(0, 3).join(', ')})` : ''}.`, null, null, { muted: true });
   return r;
 });
-app.on('before-quit', () => { cowork.stop(); mobile?.stop(); mcpServer?.stop(); });
+app.on('before-quit', () => { cowork.stop(); mobile?.stop(); mcpServer?.stop(); try { presence?.stop(); } catch {} }); // Discord: clear the status without blocking the other shutdown steps
+
+// ---- Discord Rich Presence uses Relay's fixed application and repository. Off unless settings.discordOn. ----
+const { resolveRepoUrl } = require('./github-url');
+let presence = null, presenceKey = '', discordSnap = null;
+const appIdOf = () => String(settings.discordAppId || settings.discordClientId || settings.discordApplicationId || '').trim();
+const repoUrl = () => { let pkg = {}; try { pkg = require('./package.json'); } catch {} return resolveRepoUrl(settings, pkg); };
+function discordPush() {
+  if (!presence || !discordSnap) return;
+  try { const cfg = Object.fromEntries(Object.entries(settings).filter(([k]) => k.startsWith('discord'))); cfg.githubUrl = repoUrl(); presence.update(discordSnap, cfg); } catch (e) { console.error('Discord status:', e.message); }
+}
+function syncDiscord() { // start/stop to match the saved settings; any failure leaves the app running
+  const id = appIdOf(), want = !!settings.discordOn && /^\d{17,20}$/.test(id), key = want ? id : '';
+  if (key === presenceKey) return want && discordPush();
+  try { presence?.stop(); } catch {} presence = null; presenceKey = '';
+  if (!want) return;
+  try {
+    const { createPresence, netConnect } = require('./discord-presence');
+    presence = createPresence({ connect: netConnect, clientId: id, log: (...args) => console.error('Discord presence:', ...args) }); presenceKey = key; presence.start(); discordPush();
+  } catch (e) { console.error('Discord status unavailable:', e.message); }
+}
+ipcMain.handle('github:url', () => repoUrl());
+ipcMain.handle('github:open', async () => { const u = repoUrl(); if (!u) return false; await shell.openExternal(u); return true; }); // re-validated here, never trusts the page
+ipcMain.handle('discord:state', (_e, snap) => { if (snap && typeof snap === 'object' && !Array.isArray(snap)) { discordSnap = snap; discordPush(); } return !!presence; });
+app.whenReady().then(syncDiscord);
+
 
 // ---- MCP server (mcp.js): other tools connect to Relay over localhost to start sessions, send messages and read chats ----
 const { createMcp } = require('./mcp');
@@ -1338,13 +1099,7 @@ ipcMain.handle('chat:attach', (_e, name, b64) => {
   } catch { /* A file without a decodable thumbnail can still be attached. */ }
   return { name: orig, path: file, size: buf.length, type: IMG[path.extname(orig).slice(1).toLowerCase()] || 'application/octet-stream', previewUrl };
 });
-// Runs `code .` in the chat's folder; `code` is a .cmd shim on Windows, so it needs a shell. No user text reaches the command line.
-ipcMain.handle('chat:vscode', (_e, sid) => new Promise((resolve, reject) => {
-  const p = spawn('code', ['.'], { cwd: cwdFor(sid), shell: true, windowsHide: true, stdio: 'ignore' });
-  p.once('error', () => reject(new Error('Could not start VS Code.')));
-  p.once('exit', (c) => (c ? reject(new Error('VS Code is not installed, or its "code" command is not on your PATH.')) : resolve(true)));
-}));
-ipcMain.handle('chat:open',(_e, p) => { if (inUploads(p)) return shell.openPath(path.resolve(p)); });
+ipcMain.handle('chat:open', (_e, p) => { if (inUploads(p)) return shell.openPath(path.resolve(p)); });
 const userQueues = {
   get: (sid) => { try { return store.getSession(sid).queuedMessages || []; } catch { return []; } },
   set: (sid, items) => store.updateSession(sid, { queuedMessages: items }),
@@ -1352,7 +1107,7 @@ const userQueues = {
 };
 const drainingUserQueue = new Set();
 const queueUpdate = (sid) => { send('chat:queue', { sid, items: (userQueues.get(sid) || []) }); shareQueue(sid); };
-const chatBusy = (sid) => localBusy(sid) || pendingRoom?.sid === sid || (room?.sid === sid && (room.peerBusy || room.runBusy || !room.ready)); // in a shared room only one person's AI works at a time
+const chatBusy = (sid) => localBusy(sid) || (room?.sid === sid && room.peerBusy); // in a shared room only one person's AI works at a time
 const localBusy = (sid) => RT(sid).selecting || Object.values(RT(sid).lanes).some((l) => l.busy || l.next) || subsOf(sid).some(subLive);
 function drainUserQueue(sid) {
   if (quitting || restoringSessions || drainingUserQueue.has(sid)) return;
@@ -1376,7 +1131,7 @@ async function spreadTo(sid) {
   const prev = sess?.messages?.findLast((x) => AGENT_NAMES.includes(x.from));
   const quota = await require('./quota').readQuota({fresh:true}).catch(() => ({}));
   const theirs = sess?.cowork ? cowork.peerQuota() : null; // per chat: /cowork on // the co-work partner's subscriptions compete as extra providers: peer:claude, peer:codex
-  for (const k of ['claude', 'codex']) if (theirs?.[k] && (k !== 'codex' || cowork.status().peer?.backgroundRuns || (room?.sid === sid && cowork.status().peer?.sharedRuns))) { quota['peer:' + k] = theirs[k]; avail.push('peer:' + k); }
+  for (const k of ['claude', 'codex']) if (theirs?.[k]) { quota['peer:' + k] = theirs[k]; avail.push('peer:' + k); }
   // Keep question context unless that provider has exhausted a reported limit.
   if (prev?.askUser && avail.includes(prev.from) && pickProvider(quota,[prev.from])) return prev.from;
   const p = pickProvider(quota, avail, sess?.spreadLast, sess?.spreadBalance);
@@ -1393,10 +1148,10 @@ function enqueueSpreader(sid,trigger) {
         .catch(error=>{if(rt.epoch===epoch)post(sid,'system','Could not select a provider.',null,null,{failure:formatFailureInfo(error.message,'spreader')});})
         .finally(()=>{if(rt.epoch===epoch){rt.selecting=false;rt.selectionTrigger=null;saveResume(sid);sendWorking();drainUserQueue(sid);}});
 }
-function dispatchUser(sid, { text, files, reply, cmd }) {
+function dispatchUser(sid, { text, files, reply, relayCanvas, relayContext }) {
   const sess = store.getSession(sid), rt = RT(sid); // throws on an unknown session
-  rt.cmd = cmd || null; // boss/loop flags for this message, applied when the agent turn starts
-  const m = post(sid, 'user', text, reply, files);
+  if (Array.isArray(relayCanvas)) rt.relayCanvas=relayCanvas;
+  const m = post(sid, 'user', text, reply, files, typeof relayContext === 'string' ? {relayContext} : undefined);
   if (!supercodeOn(sid)) {
     const selected=sess.lead || settings.lead;
     rt.turns=0; rt.paused=false; rt.awaiting=false;
@@ -1407,10 +1162,7 @@ function dispatchUser(sid, { text, files, reply, cmd }) {
       enqueueSpreader(sid,m);
       return;
     }
-    const peerSeat = /^peer:(claude|codex)$/.exec(selected)?.[1]; // the partner's agent picked in the lead menu
-    if (peerSeat && cowork.peerQuota()?.[peerSeat]) rt.remote = true;
-    else if (peerSeat) { rt.remote = false; post(sid, 'system', `${cowork.peerName() || 'Your partner'}'s ${peerSeat} is not available right now. Reconnect or choose one of your own agents.`, null, null, { muted: true }); return; }
-    enqueue(sid,AGENT_NAMES.includes(selected) ? selected : peerSeat || 'codex',m,null,true,{user:true});
+    enqueue(sid,AGENT_NAMES.includes(selected) ? selected : 'codex',m,null,true,{user:true});
     return;
   }
 }
@@ -1457,16 +1209,17 @@ ipcMain.handle('notify:clearQuestion', () => {
   clearQuestionAlert();
   return true;
 });
-// options {boss, loop, loopMax} from the UI toggles; "/boss" "/loop" text prefixes still work
-const cmdFrom = (text, o = {}) => { const c = BL.parseCommand(text), ap = !!o.autopilot; return { autopilot: ap, boss: c.boss || !!o.boss || c.loop || !!o.loop || ap, loop: c.loop || !!o.loop || ap, loopMax: Math.trunc(+o.loopMax) || (ap ? 12 : null), runTests: ap ? true : typeof o.runTests === 'boolean' ? o.runTests : undefined, goal: c.goal || String(text).trim() }; };
 ipcMain.handle('chat:send', (_e, sid, text, attachments = [], options = {}) => {
   clearQuestionAlert();
   const sess = store.getSession(sid);
   const files = (Array.isArray(attachments) ? attachments : []).filter((a) => a && inUploads(a.path)).map(({ name, path: p, size, type, previewUrl }) => ({ name, path: p, size, type, previewUrl }));
-  if (typeof text !== 'string' || (!text.trim() && !files.length)) throw new Error('Enter a message or keep an attachment.');
+  vault.remember(sess.projectId, files, sess.title); // attachments are also kept in the chat's project vault ("From chats" bubble)
   const target = options.reply && sess.messages.find((m) => m.at === options.reply.at && m.from === options.reply.from);
-  const cmd = cmdFrom(text, options); if (cmd.goal) text = cmd.goal;
-  const item = { text, files, reply: target ? ref(target) : null, cmd };
+  const allowed=new Set(store.listSessions(sess.projectId).map(s=>s.id));
+  const relayCanvas=Array.isArray(options.relayCanvas)?options.relayCanvas.filter(g=>g&&Array.isArray(g.sessionIds)&&g.sessionIds.every(id=>allowed.has(id))):undefined;
+  const relayContext = typeof options.relayContext === 'string' ? options.relayContext : undefined;
+  if (relayContext && relayContext.length > 200000) throw Error('Assigned step context is too large. Reduce the linked instructions.');
+  const item = { text, files, reply: target ? ref(target) : null, relayCanvas, relayContext };
   const instant = !files.length && (conversationReply(text) !== null);
   if (quitting || restoringSessions || (!instant && options.queue !== false && (chatBusy(sid) || userQueues.get(sid).length))) {
     const q = userQueues.get(sid) || []; q.push({ ...item, id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), queuedAt: Date.now() }); userQueues.set(sid, q); queueUpdate(sid);
@@ -1479,11 +1232,9 @@ ipcMain.handle('chat:interrupt-send', (_e, sid, text, attachments = [], options 
   clearQuestionAlert();
   const sess = store.getSession(sid);
   const files = (Array.isArray(attachments) ? attachments : []).filter((a) => a && inUploads(a.path)).map(({ name, path: p, size, type, previewUrl }) => ({ name, path: p, size, type, previewUrl }));
-  if (typeof text !== 'string' || (!text.trim() && !files.length)) throw new Error('Enter a message or keep an attachment.');
   const target = options.reply && sess.messages.find((m) => m.at === options.reply.at && m.from === options.reply.from);
   const q = userQueues.get(sid) || [];
-  const cmd = cmdFrom(text, options); if (cmd.goal) text = cmd.goal;
-  q.unshift({ text, files, reply: target ? ref(target) : null, cmd, id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), queuedAt: Date.now() });
+  q.unshift({ text, files, reply: target ? ref(target) : null, id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), queuedAt: Date.now() });
   userQueues.set(sid, q); queueUpdate(sid);
   const rt = RT(sid);
   interruptSession(sid, rt);
@@ -1524,10 +1275,7 @@ ipcMain.handle('chat:stop', (_e, sid) => {
 });
 
 function interruptSession(sid, rt = RT(sid)) {
-  if (rt.borrowedWorkspace) cowork.cancel(rt.borrowedWorkspace);
-  if (room?.sid === sid && room.outgoing) cowork.cancel(room.rid);
   rt.epoch++; rt.selecting=false; rt.selectionTrigger=null;
-  stopLoop(sid); if (rt.boss) setBoss(sid, false);
   for (const l of Object.values(rt.lanes)) l.next = null;
   for (const p of procs.values()) if (p.sid === sid) killProc(p,true);
   stopSubs(sid);
@@ -1577,7 +1325,6 @@ ipcMain.handle('agents:run', async (_e, name, task) => {
 ipcMain.handle('procs:list', procList);
 function killProc(p, cancelled = false) {
   if (cancelled) p.cancelled = true;
-  if (p.abort) return p.abort();
   // shell:true spawns cmd.exe on Windows; kill the whole tree or the agent keeps running
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(p.child.pid), '/T', '/F']);
   else p.child.kill();
@@ -1589,6 +1336,7 @@ ipcMain.handle('limits:clear', (_e, which) => { for (const p of which ? [which] 
 ipcMain.handle('settings:get', () => ({ ...settings, connections: undefined, mobileDevices: undefined })); // connection keys stay in the main process
 ipcMain.handle('settings:limits', () => LIMITS);
 ipcMain.handle('settings:pickFolder', async () => { const r = await dialog.showOpenDialog({ properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0] || null; });
+vault.register(ipcMain, { dir: path.join(DATA, 'vault'), send, getSession: sid => store.getSession(sid) });
 models.register(ipcMain, { get: () => settings, save: () => writeText(SETTINGS_FILE, JSON.stringify(settings, null, 2)), cmds: () => ({ claude: settings.claudeCmd, codex: settings.codexCmd, antigravity: settings.antigravityCmd }) });
 ipcMain.handle('prices:get', () => readJSON(path.join(__dirname, 'prices.json'), {}));
 let generatingTheme=null;
@@ -1609,19 +1357,12 @@ ipcMain.handle('themes:generate', () => {
   })().finally(()=>{generatingTheme=null;});
   return generatingTheme;
 });
-ipcMain.handle('settings:save', (_e, s) => { settings = { ...DEFAULTS, ...settings, ...s, down, connections: settings.connections }; settings.routes = mergeRoutes(settings.routes); writeText(SETTINGS_FILE, JSON.stringify(settings, null, 2)); });
+ipcMain.handle('settings:save', (_e, s) => { settings = { ...DEFAULTS, ...settings, ...s, down, connections: settings.connections, ...FIXED_CONNECTIONS }; settings.routes = mergeRoutes(settings.routes); writeText(SETTINGS_FILE, JSON.stringify(settings, null, 2)); syncDiscord(); });
 
 // Every window is a full Relay view; each one opens its own session, and all of them get every event (renderers filter by session).
 // `win` stays the first/main window for the few things that need one.
-// Windows leaves the acrylic backdrop dead (a black window) after fullscreen and nothing repairs that in place, so the window is rebuilt with the same bounds.
-function rebuildWindow(old) {
-  if (process.platform !== 'win32' || old.isDestroyed()) return;
-  const bounds = old.getBounds(), maximized = old.isMaximized();
-  const fresh = createWindow();
-  fresh.setBounds(bounds); if (maximized) fresh.maximize();
-  fresh.webContents.once('did-finish-load', () => setTimeout(() => { if (!old.isDestroyed()) old.destroy(); win = fresh; }, 400));
-}
-function createWindow() {  const w = new BrowserWindow({
+function createWindow() {
+  const w = new BrowserWindow({
     icon: path.join(__dirname, 'assets', 'relay.ico'),
     width: 1400, height: 900, minWidth: 760, minHeight: 600, backgroundColor: '#00000000', title: 'Relay',
     ...(process.platform === 'win32' ? { backgroundMaterial: 'acrylic' } : {}),
@@ -1633,18 +1374,19 @@ function createWindow() {  const w = new BrowserWindow({
   if(process.env.RELAY_TEST_DATA_DIR && !app.isPackaged) { w.on('page-title-updated',e=>e.preventDefault()); w.setTitle('Relay - Test'); }
   w.setMenuBarVisibility(false);
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  w.webContents.on('context-menu', (_event, params) => {
-    if (params.mediaType !== 'image' || !params.srcURL) return;
-    Menu.buildFromTemplate([
-      { label: 'Copy Image', enabled: params.hasImageContents, click: () => w.webContents.copyImageAt(params.x, params.y) },
-      { label: 'Save Image As…', click: () => w.webContents.downloadURL(params.srcURL) },
-    ]).popup({ window: w });
-  });
   // the app window only ever shows index.html; the Browser panel's <webview> gets no preload and no node
   w.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault(); });
   w.webContents.on('will-attach-webview', (_e, prefs) => { delete prefs.preload; Object.assign(prefs, { nodeIntegration: false, contextIsolation: true, sandbox: true }); });
   // Ctrl+Shift+R: restart Relay without losing running work (Ctrl+R still just reloads the window). Ctrl+Shift+N: another window.
+  // Browser zoom scales the entire shell and is persisted by Chromium. Keep the shell at 100%; zoom the canvas instead.
+  w.webContents.on('did-finish-load', () => w.webContents.setZoomFactor(1));
   w.webContents.on('before-input-event', (e, i) => {
+    if (i.type === 'keyDown' && (i.control || i.meta) && !i.alt) {
+      const action = ['+', '='].includes(i.key) || i.code === 'NumpadAdd' ? 'in'
+        : ['-', '_'].includes(i.key) || ['Minus', 'NumpadSubtract'].includes(i.code) ? 'out'
+        : i.key === '0' || ['Digit0', 'Numpad0'].includes(i.code) ? 'reset' : null;
+      if (action) { e.preventDefault(); w.webContents.setZoomFactor(1); w.webContents.send('canvas:zoom', action); return; }
+    }
     if (i.type !== 'keyDown' || !i.control || !i.shift) return;
     const k = i.key.toLowerCase();
     if (k === 'r') { e.preventDefault(); restartRelay('you'); }
@@ -1652,19 +1394,15 @@ function createWindow() {  const w = new BrowserWindow({
   });
   w.on('closed', () => { if (w === win) win = BrowserWindow.getAllWindows()[0] || null; });
   w.on('focus', () => clearQuestionAlert());
-  // Windows drops the acrylic backdrop while a window is fullscreen. The page shows a solid blue theme meanwhile, and the window is rebuilt on the way back.
-  const tellFullscreen = (on) => { if (!w.isDestroyed()) w.webContents.send('window:fullscreen', on); };
-  w.on('enter-full-screen', () => tellFullscreen(true));
-  w.on('leave-full-screen', () => { if (process.platform === 'win32') rebuildWindow(w); else tellFullscreen(false); });
-  w.webContents.on('did-finish-load', () => tellFullscreen(w.isFullScreen()));  // React renderer (npm run build:ui); the legacy index.html remains until every screen is ported
+  // React renderer (npm run build:ui); the legacy index.html remains until every screen is ported
   const built = path.join(__dirname, 'renderer-dist', 'index.html');
-  w.loadFile(fs.existsSync(built) && !process.env.RELAY_LEGACY_UI ? built : path.join(__dirname, 'index.html'));
+  w.loadFile(process.env.RELAY_UI ? path.resolve(__dirname, process.env.RELAY_UI) : fs.existsSync(built) && !process.env.RELAY_LEGACY_UI ? built : path.join(__dirname, 'index.html')); // RELAY_UI=demo-ui/index.html: alternative renderer
   if (!win) win = w;
   return w;
 }
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
-  require('./updater').init({ ipcMain, send, prepareInstall: () => saveAllResume('you') });
+  require('./updater').init({ ipcMain, send, prepareInstall: () => saveAllResume('you', true), cancelInstall: () => { quitting = false; } });
   if (settings.mobileServer === true && settings.mobileOn === true) mobile.start().catch(() => {}); // it was on when Relay last closed
   models.detect({ claude: settings.claudeCmd, codex: settings.codexCmd, antigravity: settings.antigravityCmd }).then((d) => { for (const [k, ok] of Object.entries(d.cli)) if (!ok) missing.add(k); }).catch(() => {});
   createWindow().webContents.once('did-finish-load', () => setTimeout(resumeSessions, 1500)); // let the renderer settle, then restart interrupted work

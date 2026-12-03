@@ -1,0 +1,14 @@
+const assert = require('assert'), { resolveRepoUrl: r } = require('./github-url');
+const pkg = { homepage: 'https://github.com/A/relay', repository: 'github:B/other' };
+assert.strictEqual(r({ githubUrl: 'https://github.com/Me/mine' }, pkg), 'https://github.com/Me/mine', 'settings win');
+assert.strictEqual(r({}, pkg), 'https://github.com/A/relay', 'homepage next');
+assert.strictEqual(r({}, { repository: 'github:B/other' }), 'https://github.com/B/other', 'github: shorthand');
+assert.strictEqual(r({}, { repository: { url: 'git+https://github.com/C/d.git' } }), 'https://github.com/C/d');
+assert.strictEqual(r({ githubUrl: 'http://github.com/x/y' }, {}), null, 'http rejected');
+assert.strictEqual(r({ githubUrl: 'https://evil.com/x/y' }, {}), null, 'other host rejected');
+assert.strictEqual(r({ githubUrl: 'https://github.com.evil.com/x/y' }, {}), null);
+assert.strictEqual(r({ githubUrl: 'https://u:p@github.com/x/y' }, {}), null, 'credentials rejected');
+assert.strictEqual(r({ githubUrl: 'javascript:alert(1)' }, { homepage: 'https://github.com/A/relay' }), 'https://github.com/A/relay', 'invalid setting falls through');
+assert.strictEqual(r({ githubUrl: 'https://github.com/onlyowner' }, {}), null);
+assert.strictEqual(r({}, {}), null); assert.strictEqual(r(null, null), null);
+console.log('ok github-url');

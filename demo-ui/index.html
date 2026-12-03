@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Relay</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-src http://localhost:* http://127.0.0.1:*; child-src http://localhost:* http://127.0.0.1:*">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="artifact-actions.css"><link rel="stylesheet" href="visual-prefs.css"></head><body>
+<div id="app">
+<header id="top">
+  <button id="tog" class="ico" aria-label="Toggle sidebar" title="Toggle sidebar" data-i="panel"></button>
+  <div id="crumb" aria-label="Breadcrumb"></div>
+  <div id="tabs" role="tablist" aria-label="Open workspaces"></div>
+  <button id="newtab" class="ico" aria-label="New group" title="New group" data-i="plus"></button>
+  <div id="rail" role="toolbar" aria-label="Canvas controls"><div id="zoomv" aria-label="Zoom level">100%</div></div>
+  <div id="help" hidden role="dialog" aria-label="Shortcuts"></div>
+</header>
+<div id="body">
+<aside id="side" aria-label="Navigation">
+  <header><b>Relay</b><button id="gear" class="ico sm" aria-label="Settings" title="Settings" data-i="sliders"></button></header>
+  <div id="mode" role="tablist" aria-label="Sidebar view"><button id="m-proj" role="tab" class="on" aria-selected="true">Projects</button><button id="m-files" role="tab" aria-selected="false">Files</button><button id="addproj" class="ico sm" aria-label="New project" title="New project" data-i="plus"></button></div>
+  <nav id="nav" class="scroll" aria-label="Projects"></nav>
+  <div id="files" hidden aria-label="Files"></div>
+  <div id="count"></div>
+  <button id="usagerow" class="row-usage" data-i="chart">Usage</button>
+  <button id="settingsrow" class="row-usage" data-i="sliders">Settings</button>
+  <section id="limits" hidden><h2>Usage limits <button id="limref" class="ico sm" title="Refresh usage limits" aria-label="Refresh usage limits"></button></h2><div id="lim"></div></section>
+</aside>
+<main id="stage">
+<div id="main">
+  <div id="canvas" tabindex="-1" aria-label="Canvas">
+    <div id="world"><svg id="links" aria-hidden="true"></svg></div>
+  </div>
+  <div id="views"></div>
+  <div id="empty" hidden><p id="emptyt"></p><button id="emptyb" class="primary" hidden>Open a folder</button></div>
+</div>
+<aside id="dock" hidden aria-label="Preview panel"><div id="dgrip" title="Drag to resize"></div><div id="dbody"></div></aside>
+</main>
+</div>
+</div>
+<div id="menu" role="menu" hidden></div>
+
+<script src="highlight.js"></script>
+<script src="flow.js"></script>
+<script src="management.js"></script>
+<script src="settings-search.js"></script>
+<script src="visual-prefs.js"></script>
+<script src="discord-settings.js"></script>
+<script src="app.js"></script>
+</body></html>

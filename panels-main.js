@@ -119,6 +119,7 @@ module.exports = function registerPanels(ipcMain, { getCwd, win, extraRoots = []
     return { path: p, name: path.basename(p), ext, size: st.size, url: pathToFileURL(p).href, image: IMG.test(p) };
   };
   handle('panel:file:stat', view);
+  handle('panel:file:content', (sid, f) => require('./content-reader')(view(sid, f).path));
   handle('panel:file:read', (sid, f) => {
     const v = view(sid, f); if (v.image) return { ...v, kind: 'image' };
     if (v.size > 1e6) return { ...v, kind: 'other' };

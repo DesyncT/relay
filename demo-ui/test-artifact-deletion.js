@@ -1,0 +1,53 @@
+// Real renderer + isolated Electron profile; never touches the user's chats or files.
+const { spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert/strict');
+const root = path.resolve(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-delete-'));
+const project = path.join(data, 'project'); fs.mkdirSync(project);
+fs.writeFileSync(path.join(project, 'remove.txt'), 'Keep this original file.');
+fs.writeFileSync(path.join(project, 'keep.txt'), 'Unaffected artifact.');
+const port = 9489, sleep = ms => new Promise(r => setTimeout(r, ms));
+const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
+let ws, seq = 0; const pending = new Map();
+const cdp = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, [resolve, reject]); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async expression => { const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || 'Evaluation failed'); return r.result.value; };
+const until = async expression => { for (let i = 0; i < 100; i++) { if (await ev(expression).catch(() => false)) return; await sleep(100); } throw Error('Timed out: ' + expression); };
+(async () => {
+  let page;
+  for (let i = 0; i < 100 && !page; i++) { try { page = (await (await fetch(`http://localhost:${port}/json`)).json()).find(p => p.type === 'page' && p.url.includes('demo-ui')); } catch {} if (!page) await sleep(100); }
+  assert(page, 'renderer started'); ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
+  ws.onmessage = m => { const r = JSON.parse(m.data), p = pending.get(r.id); if (p) { pending.delete(r.id); r.error ? p[1](Error(r.error.message)) : p[0](r.result); } };
+  await until("document.querySelector('#emptyb') && !document.querySelector('#emptyb').hidden");
+  await ev("document.querySelector('#emptyb').click()"); await until('tree.sessions.length === 1 && panes.size === 1');
+  await ev(`(()=>{window.sid=tree.sessions[0].id;window.pid=tree.projects[0].id;window.home=mg.id;window.msg={from:'codex',text:'',files:['remove.txt','keep.txt'],at:1};scanMsg(sid,msg);addMsg(panes.get(sid),msg)})()`);
+  await until('cards.size === 2');
+  await ev("openTab({id:'g:'+store.groups.find(g=>g.auto).id,kind:'group',gid:store.groups.find(g=>g.auto).id})");
+  assert(await ev("!!cards.get('f:remove.txt').root.querySelector('[aria-label=\"Delete remove.txt from Relay\"]')"), 'Artifacts board exposes accessible Delete');
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await ev("fit();cards.get('f:remove.txt').root.querySelector('[aria-label^=Delete]').focus()"); await sleep(300);
+  const dir = path.join(root, '.relay', 'artifacts'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'artifact-deletion-preview.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await until("!cards.has('f:remove.txt')");
+  assert.equal(await ev('projArts(pid).length'), 1);
+  assert(await ev("store.groups.every(g=>!g.cards.some(a=>a.path==='remove.txt'))"), 'removed from all canvases');
+  await ev("scanMsg(sid,msg);reconcile();openTab({id:'g:'+home,kind:'group',gid:home});addMsg(panes.get(sid),msg)");
+  await sleep(150); assert(await ev("!cards.has('f:remove.txt') && cards.has('f:keep.txt')"), 'rescan and delayed insertion cannot restore deletion');
+  await ev("step(false)"); assert(await ev("!cards.has('f:remove.txt')"), 'canvas undo cannot resurrect deletion');
+  assert(await ev(`(()=>{const other={id:'other-chat',projectId:pid};tree.sessions.push(other);scanMsg(other.id,{from:'codex',files:[proj(pid).path.replace(/\\\\/g,'/')+'/REMOVE.txt'],at:3});return projArts(pid).every(a=>!a.path?.toLowerCase().includes('remove.txt'))})()`), 'same file from another chat and path spelling remains deleted');
+  assert(await ev("!artDeleted({type:'file',path:'remove.txt'},'another-project')"), 'deletion is scoped to its project');
+  await ev("addCard(mg,{type:'file',path:'keep.txt',sid})");
+  await ev("(()=>{const set=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw Error('quota')};try{deleteArtifact({type:'file',path:'keep.txt',sid})}finally{Storage.prototype.setItem=set}})()");
+  assert(await ev("cards.has('f:keep.txt') && !artDeleted({type:'file',path:'keep.txt',sid})"), 'storage failure preserves the artifact');
+  await ev("(()=>{const a={type:'preview',url:'http://localhost:65530/preview',sid};scanMsg(sid,{text:a.url,at:4});addCard(mg,a);dock(a.url);cards.get(artId(a)).root.querySelector('.artifact-delete').focus()})()");
+  await cdp('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', text:' ', windowsVirtualKeyCode:32 });
+  await cdp('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
+  await until("!cards.has('p:http://localhost:65530/preview')");
+  assert(await ev("store.tabs.every(t=>!t.dock)"), 'deleted preview also closes its dock');
+  await cdp('Page.reload'); await until('tree.sessions.length === 1');
+  await ev("(()=>{const sid=tree.sessions[0].id;scanMsg(sid,{from:'codex',files:['remove.txt','keep.txt'],at:2});const g=store.groups.find(g=>g.auto);openTab({id:'g:'+g.id,kind:'group',gid:g.id});reconcile()})()");
+  assert(await ev("!cards.has('f:remove.txt') && cards.has('f:keep.txt')"), 'reload + history rescan preserves deletion and other artifacts');
+  assert.equal(fs.readFileSync(path.join(project, 'remove.txt'), 'utf8'), 'Keep this original file.');
+  console.log('PASS: keyboard deletion, board, canvas, history rescan, undo, reload, unaffected artifact and original file preservation');
+})().then(() => finish(0), e => { console.error(e); finish(1); });
+function finish(code) { ws?.close(); const killer = spawn('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); killer.on('exit', () => process.exit(code)); }

@@ -1,0 +1,25 @@
+const assert = require('assert'), Flow = require('./flow');
+const fresh = () => ({ fwd: {}, pend: {} }), name = x => x, sink = x => x.startsWith('o:');
+let flows = [{id:'yes',from:'review',to:'pass',condition:'Success'}, {id:'no',from:'review',to:'fix',condition:'Failure'}, {id:'retry',from:'fix',to:'review'}];
+let st = fresh();
+assert.deepStrictEqual(Flow.onDone(st,flows,'review',1,'Failed\n@route no',name,sink).map(x=>x.to), ['fix']);
+assert.deepStrictEqual(Flow.onDone(st,flows,'fix',2,'Fixed',name,sink).map(x=>x.to), ['review']);
+assert.deepStrictEqual(Flow.onDone(st,flows,'review',3,'Passed\n@route yes',name,sink).map(x=>x.to), ['pass']);
+assert.deepStrictEqual(Flow.onDone(st,flows,'review',3,'Passed\n@route yes',name,sink), []);
+st = fresh();
+assert.deepStrictEqual(Flow.onDone(st,flows,'review',4,'Example:\n```\n@route yes\n```',name,sink), [], 'fenced examples are not decisions');
+flows = [{id:'yes',from:'start',to:'a',condition:'Success'}, {id:'no',from:'start',to:'b',condition:'Failure'}, {id:'a',from:'a',to:'end'}, {id:'b',from:'b',to:'end'}];
+assert.strictEqual(Flow.onDone(fresh(),flows,'a',5,'Result',name,sink).length,1,'exclusive branch rejoins do not wait for the other branch');
+st = fresh();
+assert.strictEqual(Flow.onDone(st,[{id:'one',from:'a',to:'b'}],'a',6,'Result',name,sink,'group1').length,1);
+assert.strictEqual(Flow.onDone(st,[{id:'two',from:'a',to:'c'}],'a',6,'Result',name,sink,'group2').length,1,'shared source routes in every group');
+console.log('conveyor branch, retry, join and deduplication checks passed');
+
+flows = [{id:'yes',from:'review',to:'next',condition:'Success'}, {id:'also',from:'review',to:'next',condition:'Also selected'}, {id:'always',from:'review',to:'o:log'}];
+assert.deepStrictEqual(Flow.onDone(fresh(),flows,'review',7,'Answer\r\n@route yes\r\n@route also',name,sink).map(x=>x.to),['next','o:log'],'multiple selected arrows to one target deliver once');
+assert.deepStrictEqual(Flow.onDone(fresh(),flows,'review',8,'Answer\n@route unknown',name,sink).map(x=>x.to),['o:log'],'unknown decision never guesses a conditional branch');
+assert.deepStrictEqual(Flow.onDone(fresh(),flows,'review',9,'Answer\n@route none',name,sink).map(x=>x.to),['o:log'],'explicit none preserves unconditional outputs');
+assert.strictEqual(Flow.clean('Example:\n```\n@route yes\n```\n@route none'),'Example:\n```\n@route yes\n```','cleaning preserves code examples');
+st=fresh(); Flow.onDone(st,flows,'review',10,'Answer\n@route yes',name,sink);
+assert.deepStrictEqual(Flow.onDone(JSON.parse(JSON.stringify(st)),flows,'review',10,'Answer\n@route yes',name,sink),[],'deduplication survives reload');
+console.log('conveyor marker, fanout, output and persisted deduplication checks passed');

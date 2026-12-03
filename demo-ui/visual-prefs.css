@@ -1,0 +1,17 @@
+/* Visual options: every rule needs a data-vp-* attribute, so with defaults nothing here applies. */
+html[data-vp-density=compact] .log{gap:8px;padding:10px}
+html[data-vp-density=compact] .u{padding:5px 11px}
+html[data-vp-density=compact] .a,html[data-vp-density=compact] .sys{line-height:1.45}
+html[data-vp-arrow] #links .flow:not(.skill-link){stroke:var(--vp-arrow)}html[data-vp-arrow] #links .fdot,html[data-vp-arrow] #links marker path{fill:var(--vp-arrow)}
+html[data-vp-line=dashed] #links .flow{stroke-dasharray:7 5}
+html[data-vp-width=thin] #links .flow{stroke-width:1}html[data-vp-width=thick] #links .flow{stroke-width:2.75}
+html[data-vp-bg=dots] #canvas{background-image:radial-gradient(var(--line) 1.2px,transparent 1.3px);background-size:24px 24px}
+html[data-vp-bg=grid] #canvas{background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:32px 32px}
+/* arrows switched off / stopped at their repeat cap (classes added by drawLinks) */
+#links .flow.link-off{opacity:.35;stroke-dasharray:3 6}
+html #links .flow.link-capped,html[data-vp-arrow] #links .flow.link-capped{stroke:var(--negative)}
+/* controls reuse the settings rows; keep the option groups compact */
+.vp-form .stsetting{align-items:center}.vp-form .stseg,.vp-form .stsw{flex:none}
+.vp-form .stsw .swatch{width:22px;height:22px}
+.vp-form :is(.seg2 button,.swatch,.streset):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:700px){.vp-form .stseg{flex-wrap:wrap}}
