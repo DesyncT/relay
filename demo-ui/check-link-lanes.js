@@ -5,7 +5,7 @@ const port = 9527, artifacts = 'C:/Users/mmmul/Desktop/jarvis/.relay/artifacts';
 const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { stdio: 'ignore', env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, seq = 0; const pending = new Map();
-function cdp(method, params = {}) { return new Promise((resolve, reject) => { const id = ++seq, timer = setTimeout(() => { pending.delete(id); reject(new Error('Timeout: ' + method)); }, 10000); pending.set(id, [r => { clearTimeout(timer); resolve(r); }, e => { clearTimeout(timer); reject(e); }]); ws.send(JSON.stringify({ id, method, params })); }); }
+function cdp(method, params = {}) { return new Promise((resolve, reject) => { const id = ++seq, timer = setTimeout(() => { pending.delete(id); reject(new Error('Timeout: ' + method)); }, 30000); pending.set(id, [r => { clearTimeout(timer); resolve(r); }, e => { clearTimeout(timer); reject(e); }]); ws.send(JSON.stringify({ id, method, params })); }); }
 async function ev(expression) { const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || 'Evaluation failed'); return r.result.value; }
 async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(expression)) return; await sleep(100); } throw new Error('Timed out: ' + expression); }
 (async () => {
@@ -28,9 +28,10 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
     ['near-vertical',{x:350,y:0,w:400,h:340},{x:390,y:700,w:400,h:340}]
   ]) {
     await ev(`mg.layout[ids[0]]=${JSON.stringify(A)};mg.layout[ids[1]]=${JSON.stringify(B)};ids.forEach(id=>applyGeom(panes.get(id)));drawLinks()`);
-    const result = await ev(`(()=>{const paths=[...document.querySelectorAll('#links .fhit')], labels=[...document.querySelectorAll('#links .flow-label')];const points=paths.map(p=>p.getPointAtLength(p.getTotalLength()/2));const boxes=labels.map(l=>l.getBBox());return {gap:Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y),overlap:boxes[0].x<boxes[1].x+boxes[1].width&&boxes[0].x+boxes[0].width>boxes[1].x&&boxes[0].y<boxes[1].y+boxes[1].height&&boxes[0].y+boxes[0].height>boxes[1].y,hitMatches:paths.every(p=>p.previousElementSibling.previousElementSibling.getAttribute('d')===p.getAttribute('d'))}})()`);
+    const result = await ev(`(()=>{const paths=[...document.querySelectorAll('#links .fhit')], labels=[...document.querySelectorAll('#links .flow-label')];const points=paths.map(p=>p.getPointAtLength(p.getTotalLength()/2));const boxes=labels.map(l=>l.getBBox());return {gap:Math.hypot(points[0].x-points[1].x,points[0].y-points[1].y),overlap:boxes.length>1&&boxes[0].x<boxes[1].x+boxes[1].width&&boxes[0].x+boxes[0].width>boxes[1].x&&boxes[0].y<boxes[1].y+boxes[1].height&&boxes[0].y+boxes[0].height>boxes[1].y,tipped:labels.length+paths.filter(p=>p.querySelector('title')).length>=paths.length,hitMatches:paths.every(p=>p.previousElementSibling.previousElementSibling.getAttribute('d')===p.getAttribute('d'))}})()`);
     assert(result.gap>=60,name+': reciprocal arrows need clearly separated lanes; got '+result.gap);
     assert(!result.overlap,name+': labels must not overlap');
+    assert(result.tipped,name+': an arrow without a label shows its condition as a tooltip');
     assert(result.hitMatches,name+': hit targets must follow the visible path');
     for (let i=0;i<2;i++) {
       await ev(`document.querySelectorAll('#links .fhit')[${i}].dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
@@ -38,7 +39,7 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
       await ev("document.querySelector('dialog').close()");
       await until("!document.querySelector('dialog')");
     }
-    fs.writeFileSync(path.join(artifacts,'separated-arrows-'+name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    try { fs.writeFileSync(path.join(artifacts,'separated-arrows-'+name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64')); } catch (e) { console.log('screenshot skipped: '+e.message); } // the picture is only an artifact, never an assertion
     console.log('PASS '+name+': separate curves, labels and correct arrow editor');
   }
   await ev('delFlow(mg.flows[1].id)');

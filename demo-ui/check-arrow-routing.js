@@ -41,7 +41,7 @@ const svg = mkEl('svg'), Flow = require('./flow.js');
 const names = Object.keys(boxes), panes = new Map(names.map(k => [k, { root: { offsetWidth: boxes[k].w, offsetHeight: boxes[k].h, offsetLeft: boxes[k].x, offsetTop: boxes[k].y } }]));
 const mg = { flows: flows.map(([from, to, condition], i) => ({ id: 'f' + i, from, to, condition })), ownerLinks: [], layout: boxes };
 const env = { store: { flow: { capped: {} } }, document: { createElementNS: (_, t) => mkEl(t) }, $: () => svg, panes, cards: new Map(), mg, working: new Set(), Flow, editFlow() {}, menu() {}, delFlow() {} };
-const run = new Function(...Object.keys(env), src.slice(a, b) + '\nreturn { drawLinks, link };')(...Object.values(env));
+const run = new Function(...Object.keys(env), src.slice(a, b) + '\nfunction __bench(jobs) { laneCtx = { ports: [], segs: [] }; try { for (const [A, B, ob] of jobs) link(A, B, 0.5, false, ob); } finally { laneCtx = null; } }\nreturn { drawLinks, link, __bench };')(...Object.values(env));
 run.drawLinks();
 
 const fails = [], paths = svg.kids.filter(n => n.at.class === 'flow' && n.at.d), texts = svg.kids.filter(n => n.tag === 'text' && !n.removed);
@@ -51,5 +51,37 @@ flows.forEach(([from, to], i) => { for (const [k, box] of Object.entries(boxes))
 const rects = texts.map(t => { const w = t.textContent.length * 7 + 5, x = +t.at.x; return { name: t.textContent, x: t.at['text-anchor'] === 'middle' ? x - w / 2 : x, y: +t.at.y - 11, w, h: 14 }; });
 rects.forEach(r => { for (const [k, box] of Object.entries(boxes)) if (hit(r, box)) fails.push(`label "${r.name}" sits on box ${k}`); });
 for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (hit(rects[i], rects[j])) fails.push(`labels "${rects[i].name}" and "${rects[j].name}" overlap`);
+
+// ---- strict routing: right angles only, no two arrows share a segment, big factories, speed ----
+const segsOf = (d) => { const t = d.match(/[MLQ]|-?\d*\.?\d+(?:e-?\d+)?/gi), out = []; let i = 0, cur = null; while (i < t.length) { const c = t[i++], n = () => +t[i++]; if (c === 'M') cur = [n(), n()]; else if (c === 'L') { const p = [n(), n()]; out.push([cur, p]); cur = p; } else if (c === 'Q') { n(); n(); cur = [n(), n()]; } } return out; };
+function orthoAndLanes(label, ps) {
+  const all = ps.map((n) => segsOf(n.at.d));
+  all.forEach((ss, i) => ss.forEach(([p, q]) => { if (Math.abs(p[0] - q[0]) > 0.01 && Math.abs(p[1] - q[1]) > 0.01) fails.push(`${label}: arrow ${i} has a diagonal segment`); }));
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) for (const [p, q] of all[i]) for (const [u, v] of all[j]) {
+    const h1 = Math.abs(p[1] - q[1]) < 0.01, h2 = Math.abs(u[1] - v[1]) < 0.01; if (h1 !== h2) continue;
+    const c1 = h1 ? p[1] : p[0], c2 = h2 ? u[1] : u[0], a1 = h1 ? [Math.min(p[0], q[0]), Math.max(p[0], q[0])] : [Math.min(p[1], q[1]), Math.max(p[1], q[1])], a2 = h2 ? [Math.min(u[0], v[0]), Math.max(u[0], v[0])] : [Math.min(u[1], v[1]), Math.max(u[1], v[1])];
+    if (Math.abs(c1 - c2) < 1 && Math.min(a1[1], a2[1]) - Math.max(a1[0], a2[0]) > 2) fails.push(`${label}: arrows ${i} and ${j} share a segment`);
+  }
+}
+orthoAndLanes('factory', paths);
+function scenario(label, bx, fl) {
+  const sv = mkEl('svg'), ps = new Map(Object.keys(bx).map(k => [k, { root: { offsetWidth: bx[k].w, offsetHeight: bx[k].h, offsetLeft: bx[k].x, offsetTop: bx[k].y } }]));
+  const g = { flows: fl.map(([from, to], i) => ({ id: 's' + i, from, to })), ownerLinks: [], layout: bx }, e2 = { ...env, $: () => sv, panes: ps, mg: g };
+  const r = new Function(...Object.keys(e2), src.slice(a, b) + '\nreturn { drawLinks };')(...Object.values(e2)); r.drawLinks();
+  const pp = sv.kids.filter(n => n.at.class === 'flow' && n.at.d); if (pp.length !== fl.length) fails.push(`${label}: drew ${pp.length} of ${fl.length} arrows`);
+  fl.forEach(([from, to], i) => { for (const [k, box] of Object.entries(bx)) if (k !== from && k !== to && pp[i] && sample(pp[i].at.d).some(p => inside(p, box))) fails.push(`${label}: arrow ${from}->${to} crosses box ${k}`); });
+  orthoAndLanes(label, pp);
+}
+{ // a factory build: 7 chats in one column, forward and skip arrows plus a return (12 arrows)
+  const col = {}; for (let i = 0; i < 7; i++) col['c' + i] = { x: 100, y: i * 260, w: 300, h: 200 };
+  const fl = []; for (let i = 0; i < 6; i++) fl.push(['c' + i, 'c' + (i + 1)]); for (let i = 0; i < 5; i++) fl.push(['c' + i, 'c' + (i + 2)]); fl.push(['c6', 'c0']);
+  scenario('column of 7 chats', col, fl);
+}
+{ // speed: 30 arrows across 20 boxes must route in under 16ms
+  const bx = {}; for (let i = 0; i < 20; i++) bx['n' + i] = { x: (i % 5) * 420, y: Math.floor(i / 5) * 300, w: 300, h: 200 };
+  const jobs = []; for (let i = 0; i < 30; i++) { const f = 'n' + (i % 20), t = 'n' + ((i * 7 + 3) % 20); if (f === t) continue; jobs.push([bx[f], bx[t], Object.entries(bx).filter(([k]) => k !== f && k !== t).map(([, r]) => ({ x: r.x - 16, y: r.y - 16, w: r.w + 32, h: r.h + 32 }))]); }
+  run.__bench(jobs); const times = []; for (let k = 0; k < 7; k++) { const t0 = process.hrtime.bigint(); run.__bench(jobs); times.push(Number(process.hrtime.bigint() - t0) / 1e6); }
+  times.sort((x, y) => x - y); if (times[3] >= 16) fails.push(`routing ${jobs.length} arrows across 20 boxes took ${times[3].toFixed(1)}ms (limit 16)`); else console.log(`routing ${jobs.length} arrows across 20 boxes: ${times[3].toFixed(1)}ms median`);
+}
 if (fails.length) { console.error(fails.join('\n')); console.error(`FAIL ${fails.length} problem(s)`); process.exit(1); }
 console.log(`ok ${flows.length} arrows cross no other box; ${rects.length} labels clear of boxes and each other`);

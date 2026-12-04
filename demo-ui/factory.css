@@ -1,0 +1,24 @@
+/* Factory builder dialog: tokens only */
+dialog.fb { background: var(--panel, var(--bg)); color: var(--text, var(--fg)); border: 1px solid var(--line, var(--border)); border-radius: var(--radius, 12px); padding: 16px; width: min(640px, 92vw); max-height: 86vh; overflow: auto; }
+dialog.fb::backdrop { background: var(--scrim, var(--bg)); opacity: .8; }
+.fb h2 { margin: 0 0 12px; font-size: 15px; }
+.fb-body { display: grid; gap: 8px; }
+.fb label, .fb-chiphead { font-size: 12px; color: var(--muted, var(--text)); }
+.fb select, .fb textarea { width: 100%; background: var(--field, var(--panel)); color: inherit; border: 1px solid var(--line, var(--border)); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.fb-role { border: 1px solid var(--line, var(--border)); border-radius: 10px; display: grid; gap: 6px; padding: 8px; }
+.fb-role legend { font-size: 12px; padding: 0 4px; }
+.fb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.fb-chip { cursor: grab; border: 1px solid var(--line, var(--border)); border-radius: 999px; background: var(--field, var(--panel)); color: inherit; padding: 3px 10px; font: inherit; font-size: 12px; }
+.fb-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.fb-actions button { border: 1px solid var(--line, var(--border)); border-radius: 8px; background: var(--field, var(--panel)); color: inherit; padding: 6px 12px; font: inherit; cursor: pointer; }
+.fb-actions .primary { background: var(--accent, var(--field)); }
+.fb button:focus-visible, .fb select:focus-visible, .fb textarea:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+
+/* Error log card */
+.errlog { display: grid; gap: 4px; align-content: start; padding: 8px; font-size: 12px; overflow: auto; }
+.el-bar { display: flex; align-items: center; gap: 6px; } .el-bar span { flex: 1; color: var(--muted, inherit); }
+.errlog button { border: 1px solid var(--line, var(--border)); border-radius: 6px; background: var(--field, var(--panel)); color: inherit; font: inherit; padding: 2px 8px; cursor: pointer; }
+.errlog button:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+.el-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; border-top: 1px solid var(--line, var(--border)); padding: 4px 0; }
+.el-row .el-x { grid-column: 1 / -1; color: var(--muted, inherit); overflow-wrap: anywhere; } .el-empty { color: var(--muted, inherit); }
+.el-failed b, .el-handler b { color: var(--danger, inherit); }

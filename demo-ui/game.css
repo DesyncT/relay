@@ -1,0 +1,13 @@
+#gamebar{display:flex;align-items:center;gap:8px;padding:6px 10px;margin-top:8px;border:1px solid var(--edge);border-radius:var(--r-ctl);background:var(--glass);color:var(--text-2);font-size:11px}
+#gamebar .game-xp{flex:1;height:4px;border-radius:2px;background:var(--field);overflow:hidden}
+#gamebar i{display:block;height:100%;background:var(--accent);transition:width var(--t2) var(--ease)}
+/* cosmetic unlocks only: higher levels tint the chip and bar */
+#gamebar.lv-3 .game-lv,#gamebar.lv-4 .game-lv{color:var(--accent)}
+#gamebar.lv-5 i,#gamebar.lv-6 i,#gamebar.lv-7 i{background:var(--ok)}
+#gamebar.lv-8,#gamebar.lv-9,#gamebar.lv-10{border-color:var(--edge-hi);box-shadow:var(--lift)}
+.game-toast{position:fixed;right:16px;bottom:16px;z-index:9999;padding:10px 14px;border:1px solid var(--edge-hi);border-radius:var(--r-ctl);background:var(--glass-hi);color:var(--text);box-shadow:var(--lift);font-size:12px}
+.mem-list{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
+.mem-bubble{padding:4px 10px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--text);cursor:grab}
+.mem-job{padding:8px;border-bottom:1px solid var(--line);color:var(--text-2)}
+.mem-empty{color:var(--mute);padding:8px}
+@media (prefers-reduced-motion:reduce){#gamebar i{transition:none}}

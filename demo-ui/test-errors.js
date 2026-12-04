@@ -1,0 +1,22 @@
+// Error handler core, no AI calls. node demo-ui/test-errors.js
+const assert = require('assert'), E = require('./errors.js');
+const c = (t, k) => E.classify(t, k);
+assert.strictEqual(c('', 'route-missing'), 'route-missing'); assert.strictEqual(c('Usage limit reached, resets at 14:30'), 'usage-cap');
+assert.strictEqual(c('Error: spawn claude ENOENT'), 'install'); assert.strictEqual(c('401 Unauthorized'), 'auth'); assert.strictEqual(c('socket hang up'), 'crash'); assert.strictEqual(c('weird'), 'other');
+const T = 1e9, mk = () => ({ budget: E.budget(), done: new Set(), now: T });
+let x = mk(); assert.strictEqual(E.decide({ sid: 'a', at: 1, text: 'ECONNRESET' }, x).act, 'retry');
+assert.strictEqual(E.decide({ sid: 'a', at: 1, text: 'ECONNRESET' }, x).why, 'already handled', 'one action per sid:at');
+for (const at of [2, 3]) assert.strictEqual(E.decide({ sid: 'a', at, text: 'ECONNRESET' }, x).act, 'retry');
+assert.strictEqual(E.decide({ sid: 'a', at: 4, text: 'ECONNRESET' }, x).why, 'budget', '3 per chat per hour'); x.now = T + 36e5 + 1; assert.strictEqual(E.decide({ sid: 'a', at: 5, text: 'ECONNRESET' }, x).act, 'retry', 'window slides');
+x = mk(); for (let i = 0; i < 20; i++) assert.strictEqual(E.decide({ sid: 's' + i, at: 1, text: 'crash' }, x).act, 'retry'); assert.strictEqual(E.decide({ sid: 'z', at: 1, text: 'crash' }, x).why, 'budget', '20 overall');
+x = mk(); x.budget.setPerChat(1); E.decide({ sid: 'a', at: 1, text: 'crash' }, x); assert.strictEqual(E.decide({ sid: 'a', at: 2, text: 'crash' }, x).why, 'budget', 'stepper');
+x = mk(); for (const t of ['401 Unauthorized', 'ENOENT', 'proxy error']) assert.strictEqual(E.decide({ sid: 'a', at: 1, text: t }, x).act, 'log'); assert.strictEqual(x.budget.used(T), 0, 'log-only is free');
+assert.strictEqual(E.decide({ sid: 'a', at: 1, text: 'crash', self: true }, x).why, 'own chat'); assert.strictEqual(E.decide({ sid: 'a', at: 1, text: 'crash', stopped: true }, x).why, 'stopped by you');
+const h = E.decide({ sid: 'a', at: 1, text: 'crash', hold: true }, x); assert(h.act === 'skip' && h.retryable);
+assert.strictEqual(E.decide({ sid: 'b', at: 1, text: 'crash', retried: true }, x).act, 'handler', 'failed retry escalates');
+assert.strictEqual(E.decide({ sid: 'c', at: 1, text: 'odd' }, x).act, 'handler');
+assert.strictEqual(E.decide({ sid: 'd', at: 1, kind: 'route-missing' }, x).act, 'reask');
+const cap = E.decide({ sid: 'e', at: 1, text: 'Usage limit, resets in 2h 5m' }, x); assert.strictEqual(cap.when, T + 125 * 6e4);
+assert.strictEqual(E.decide({ sid: 'f', at: 1, text: 'rate limit' }, x).when, T + 15 * 6e4, '15 min fallback');
+const r = E.reaskText([{ id: 'x1', condition: 'passed' }, { id: 'x2' }]); assert(r.includes('x1 (passed)') && r.includes('x2') && r.includes('ONLY'));
+console.log('errors ok');

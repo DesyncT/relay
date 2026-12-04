@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Relay</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-src http://localhost:* http://127.0.0.1:*; child-src http://localhost:* http://127.0.0.1:*">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="artifact-actions.css"><link rel="stylesheet" href="visual-prefs.css"></head><body>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="artifact-actions.css"><link rel="stylesheet" href="visual-prefs.css"><link rel="stylesheet" href="autopilot.css"><link rel="stylesheet" href="game.css"><link rel="stylesheet" href="factory.css"></head><body>
 <div id="app">
 <header id="top">
   <button id="tog" class="ico" aria-label="Toggle sidebar" title="Toggle sidebar" data-i="panel"></button>
@@ -28,7 +28,7 @@
     <div id="world"><svg id="links" aria-hidden="true"></svg></div>
   </div>
   <div id="views"></div>
-  <div id="empty" hidden><p id="emptyt"></p><button id="emptyb" class="primary" hidden>Open a folder</button></div>
+  <div id="empty" hidden><p id="emptyt"></p><button id="emptyb" class="primary" hidden>Open a folder</button><div id="emptyacts" hidden></div></div>
 </div>
 <aside id="dock" hidden aria-label="Preview panel"><div id="dgrip" title="Drag to resize"></div><div id="dbody"></div></aside>
 </main>
@@ -43,4 +43,10 @@
 <script src="visual-prefs.js"></script>
 <script src="discord-settings.js"></script>
 <script src="app.js"></script>
+<script src="game.js"></script>
+<script src="memory.js"></script>
+<script src="factory.js"></script>
+<script src="errors.js"></script>
+<script src="autoswitch.js"></script>
+<script src="autopilot.js"></script>
 </body></html>

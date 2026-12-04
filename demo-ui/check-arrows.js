@@ -24,7 +24,7 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
   await ev("(()=>{const d=document.querySelector('dialog');d.querySelector('[aria-label=\"Follow this arrow if\"]').value='The review passed';d.querySelector('[aria-label=\"Prompt for the next chat\"]').value='Continue with the approved work.';d.querySelector('form').requestSubmit()})()");
   await ev("mg.flows[1].condition='The review failed';mg.flows[1].prompt='Fix the reported issues.';save();drawLinks()");
   assert.strictEqual(await ev('mg.flows[0].condition'), 'The review passed');
-  assert(await ev("document.querySelector('#links .flow-label').textContent.includes('The review passed')"));
+  assert(await ev("[...document.querySelectorAll('#links .flow-label,#links .fhit title')].some(n=>n.textContent.includes('The review passed'))"));
   assert(await ev("JSON.parse(localStorage.getItem('relay.ui.v2')).groups.some(g=>g.flows.some(f=>f.condition==='The review passed'&&f.prompt==='Continue with the approved work.'))"));
   console.log('ok arrow editor, labels and saved conditions/prompts');
   await ev("window.originalCall=call;window.deliveries=[];call=(ch,...a)=>{if(ch==='chat:send'){deliveries.push(a);return Promise.resolve(true)}return originalCall(ch,...a)}");

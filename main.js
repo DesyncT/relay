@@ -1,6 +1,6 @@
 // The canvas is the shipped interface as well as the development default.
 process.env.RELAY_UI ||= 'demo-ui/index.html';
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, nativeTheme, Tray, Menu, Notification } = require('electron');
+const { powerSaveBlocker, app, BrowserWindow, ipcMain, shell, dialog, nativeImage, nativeTheme, Tray, Menu, Notification } = require('electron');
 const ipcHandlers = new Map(); { const h = ipcMain.handle.bind(ipcMain); ipcMain.handle = (ch, fn) => { ipcHandlers.set(ch, fn); return h(ch, fn); }; } // the phone bridge (mobile.js) calls these same handlers
 const {createAlerts,canNotifyComplete}=require('./notifications');
 const { spawn, execFile } = require('child_process');
@@ -87,6 +87,8 @@ const provOf = (seat) => {
 async function chooseProvider(sid, seat) {
   return isDown(seat) ? provOf(seat) : seat;
 }
+const { swapFor } = require('./provider-swap');
+const NAME = { claude: 'Claude', codex: 'Codex' };
 const bothErr = () => Object.assign(new Error('all providers are out'), { bothDown: true });
 const procs = new Map(); // id -> { id, label, child, started, cancelled }
 let nextId = 1;
@@ -384,7 +386,12 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
   for (let i = 0; ; i++) {
     const enhanced = supercodeOn(sid);
     // Normal chats always run on the provider you picked (no silent swaps), like using Claude Code / Codex directly
-    const prov = c.routeOverride?.provider || (enhanced || c.spread ? (i === 0 ? await chooseProvider(sid, seat, c) : provOf(seat)) : seat);
+    // Auto-switch (per chat, Claude/Codex only): while the seat's provider is capped, the peer stands in; the seat/lead never changes.
+    const auto = !!sessOf(sid)?.autoSwitch && !!FILL[seat] && !enhanced && !c.spread && !c.routeOverride, peer = FILL[seat];
+    if (auto && isDown(seat) && isDown(peer)) throw bothErr();
+    const standing = auto && isDown(seat);
+    if (auto && !c.quiet) { const was = sessOf(sid)?.standIn; if (standing && !was) { try { store.updateSession(sid, { standIn: peer }); } catch {} post(sid, 'system', `Switched to ${NAME[peer]} (${NAME[seat]} cap until ${hhmm(down[seat])})`, null, null, { muted: true }); } else if (!standing && was) { try { store.updateSession(sid, { standIn: null }); } catch {} post(sid, 'system', `Back on ${NAME[seat]}`, null, null, { muted: true }); } }
+    const prov = auto ? (standing ? peer : seat) : c.routeOverride?.provider || (enhanced || c.spread ? (i === 0 ? await chooseProvider(sid, seat, c) : provOf(seat)) : seat);
     if (!prov) throw bothErr();
     const rd = routeFor(prov, phase);
     if (c.routeOverride) {
@@ -396,7 +403,7 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
     if (!enhanced) {
       // The chat's own picker wins; otherwise (and always for Spreader) the provider's default model from Settings
       const session = sessOf(sid), std = settings.routes?.[prov]?.coding || {}, own = !c.spread;
-      const model = (own && session?.chatModels?.[prov]) || std.model || 'claude-sonnet-5-5';
+      const model = (own && (auto && prov !== seat ? swapFor(session?.chatModels?.[seat], settings.providerSwap) : session?.chatModels?.[prov])) || std.model || 'claude-sonnet-5-5';
       const effort = (own && session?.chatEffort) || std.effort || 'low';
       const routes = { [prov]: { [phase]: { model, effort } } };
       rd.extra = argsFor(prov, phase, routes, settings[prov + 'Args']);
@@ -420,6 +427,7 @@ async function seatRun(sid, seat, phase, mkPrompt, trigger, c = {}) {
       if (e.cancelled || !isLimitError(e.message)) throw e;
       markDown(prov, e.message);
       if (c.routeOverride) throw e; // The coordinator chooses another worker; a pinned route must never retry itself.
+      if (auto) { if (isDown(peer)) throw bothErr(); if (i >= 3) throw e; continue; } // auto-switch: rerun this turn on the peer
       if (!enhanced && !c.spread) throw e;
       if (i >= 2 || !provOf(seat)) throw provOf(seat) ? e : bothErr();
     }
@@ -700,6 +708,20 @@ ipcMain.handle('subagents:stop', (_e, id) => {
 // sidebar spinner: which chats have an agent running right now
 const workingIds = () => [...new Set([...[...rts].filter(([, rt]) => (rt.selecting || Object.values(rt.lanes).some((l) => l.busy))).map(([sid]) => sid)])];
 const sendWorking = () => { send('sessions:working', workingIds()); syncBusy(); };
+// Autopilot: copy the project to a sibling "<name>.autopilot-<time>" (skips node_modules/.git/dist/old snapshots), keep the 5 newest.
+const SNAP_SKIP = new Set(['node_modules', '.git', 'dist']);
+ipcMain.handle('project:snapshot', async (_e, pid) => {
+  const p = store.listProjects().find((x) => x.id === pid); if (!p || !p.path || !fs.existsSync(p.path)) return { ok: false, error: 'not a registered project folder' };
+  const src = path.resolve(p.path), base = path.basename(src), dir = path.dirname(src), tag = base + '.autopilot-';
+  const dest = path.join(dir, require('./snapshot').snapName(tag));
+  try {
+    await fs.promises.cp(src, dest, { recursive: true, filter: (s) => !SNAP_SKIP.has(path.basename(s)) && !path.basename(s).startsWith(tag) });
+    require('./snapshot').prune(dir, tag, 5);
+    return { ok: true, path: dest };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+let awakeId = null; // keep the PC awake while autopilot runs
+ipcMain.handle('autopilot:awake', (_e, on) => { if (on && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension'); else if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; } return awakeId != null; });
 ipcMain.handle('sessions:working', () => workingIds());
 
 async function pump(sid, who) {
@@ -776,7 +798,7 @@ ipcMain.handle('chat:export', async (event, sid) => {
 // per-session settings the chat header needs: title, lead (falls back to the global default), project
 ipcMain.handle('chat:info', (_e, sid) => {
   const s = store.getSession(sid), p = store.listProjects().find((x) => x.id === s.projectId);
-  return { shared: room?.sid === sid ? room.role : null, cowork: !!s.cowork, spend: s.spend || null, reqs: s.reqs || null, supercode:false, easyMode:easyModeOn(sid), chatModels:s.chatModels || {}, chatEffort:s.chatEffort || 'low', mode: modeOf(sid), bypass: bypass.has(sid), bio: s.bio || '', title: s.title, lead: s.lead || settings.lead || 'claude', project: p && { name: p.name, path: p.path } };
+  return { shared: room?.sid === sid ? room.role : null, cowork: !!s.cowork, spend: s.spend || null, reqs: s.reqs || null, supercode:false, easyMode:easyModeOn(sid), chatModels:s.chatModels || {}, chatEffort:s.chatEffort || 'low', mode: modeOf(sid), bypass: bypass.has(sid), bio: s.bio || '', autoSwitch: !!s.autoSwitch, standIn: s.standIn || null, title: s.title, lead: s.lead || settings.lead || 'claude', project: p && { name: p.name, path: p.path } };
 });
 // End task: stop the agents, drop the requirements and close the task (know-how stays), so the next message starts fresh
 ipcMain.handle('chat:endTask', (_e, sid) => {

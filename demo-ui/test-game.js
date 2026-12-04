@@ -1,0 +1,15 @@
+const assert = require('assert'), { create, levelOf, KEY } = require('./game.js');
+const mk = () => { const d = {}, w = []; return { d, w, getItem: (k) => d[k] ?? null, setItem: (k, v) => { w.push(k); d[k] = v; } }; };
+let on = false, toasts = [], st = mk();
+const g = create({ storage: st, enabled: () => on, onUnlock: (n) => toasts.push(n) });
+g.handle('chat-created'); assert.equal(st.w.length, 0, 'off: no writes'); assert.equal(g.view().xp, 0);
+on = true; g.handle('chat-created');
+assert.equal(g.view().xp, 5); assert.deepEqual(toasts, ['First chat']); assert.equal(st.w.length, 1);
+g.handle('chat-created'); assert.equal(toasts.length, 1, 'unlock toasts once');
+g.handle('bogus'); assert.equal(g.view().xp, 10);
+for (let i = 0; i < 3; i++) g.handle('factory-built'); assert.ok(g.view().level >= 3 && toasts.includes('Factory built'));
+assert.equal(levelOf(0), 1); assert.equal(levelOf(25), 2); assert.equal(levelOf(100), 3);
+const g2 = create({ storage: st, enabled: () => true }); assert.equal(g2.view().xp, g.view().xp, 'persists');
+st.d[KEY] = '{bad'; assert.equal(create({ storage: st, enabled: () => true }).view().xp, 0, 'corrupt -> fresh');
+assert.ok(g.view().pct >= 0 && g.view().pct < 1);
+console.log('test-game ok');

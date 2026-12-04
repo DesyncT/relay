@@ -31,6 +31,7 @@ const IC = {
   zin: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>', zout: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3M8 11h6"/>',
   undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>', redo: '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
   fit: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
+  min: '<path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/>',
   full: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
   box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
   chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
@@ -394,6 +395,7 @@ const row = (cls, main, ...acts) => { const r = el('div', 'row ' + cls), b = el(
 async function newChat(pid, G) {
   const pre = G && mg === G ? snap(G) : null, s = await call('sessions:create', pid); if (!s) return;
   await refreshTree(); if (G && mg === G) { H(G, pre); assign(s.id, G); save(); openPane(s.id); } else openSession(s.id);
+  relayEmit('chat-created', { sid: s.id });
 }
 async function addProject() { const p = await call('projects:pick'); if (!p) return; store.collapsed[p.id] = false; await refreshTree(); const c = tree.sessions.find((s) => s.projectId === p.id); if (c) openSession(c.id); else newChat(p.id); }
 async function delSession(s) { await call('sessions:delete', s.id); await refreshTree(); }
@@ -423,7 +425,7 @@ function renderSide() {
       if (!g.auto && g.sessionIds.some((sid) => working.has(sid))) cb.append(el('span', 'wdot', ''));
       else if (!g.auto && g.sessionIds.some((sid) => unread.has(sid))) cb.append(el('span', 'wdot done', '')); // finished while you were elsewhere
       if (n) cb.append(el('small', 'kind', String(n)));
-      cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); requestAnimationFrame(() => smooth(fit)); }; // show every chat in the group
+      cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); if (!g.fitted) { g.fitted = true; requestAnimationFrame(() => smooth(fit)); } }; // fit only the first time; after that keep the saved zoom and position
       if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete', () => confirmRow(c, `Delete group "${g.name}"? Its chats move to another group.`, 'Delete', () => deleteGroup(g))]]))); }
       k.append(c);
     });
@@ -729,7 +731,7 @@ const thumbs = new Map(); // item id -> data URL (images stay in the vault, so i
 const thumbImg = (it, pid) => { const im = el('img', 'vthumb'); im.alt = ''; im.draggable = false; const set = (u) => u && (im.src = u); if (thumbs.has(it.id)) set(thumbs.get(it.id)); else call('vault:thumb', pid, it.id).then((u) => { thumbs.set(it.id, u); set(u); }); return im; };
 const itemIcon = (it) => { const d = el('span', 'vico'); d.append(ic(it.kind === 'folder' ? 'folder' : it.kind === 'note' ? 'chat' : 'file')); return d; };
 const vaultRefresh = new Map(); // projectId -> re-render of that project's open vault tab
-bridge.on('vault:changed', (d) => vaultRefresh.get(d?.projectId)?.());
+bridge.on('vault:changed', (d) => { vaultRefresh.get(d?.projectId)?.(); relayEmit('vault-changed', d || {}); });
 const EXT_TINT = { code: '#B4A0E0', data: '#E0A070', doc: '#8FB0DA' }, EXT_GROUP = { js: 'code', jsx: 'code', ts: 'code', tsx: 'code', py: 'code', go: 'code', rs: 'code', json: 'data', css: 'data', html: 'data', yml: 'data', yaml: 'data', csv: 'data', md: 'doc', txt: 'doc', pdf: 'doc', doc: 'doc', docx: 'doc' };
 const extTint = (n) => EXT_TINT[EXT_GROUP[(String(n).match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()]] || '#9A9AA4'; // file icon tint by extension
 function buildVault(t) {
@@ -921,7 +923,7 @@ function buildCard(id, a) {
   const G = mg, root = el('section', 'pane card' + (a.type === 'skill' ? ' skillcard' : '')), c = { id, G, root, a }, isI = a.type === 'input', isO = a.type === 'outputs', isPk = a.type === 'pick' || a.type === 'skill', isSk = a.type === 'skill', isK = !!PANEL[a.type], isP = a.type === 'preview', ext = isI || isP || isO || isK ? '' : extOf(a.path);
   const head = el('div', 'ph'), tt = el('span', 'tt', isI ? 'Input' : isO ? 'Outputs' : isSk ? 'Skill' : isPk ? 'Pick' : isK ? PANEL[a.type][0] : isP ? a.url.replace(/^https?:\/\//, '') : base(a.path)), body = el('div', 'cbody'), foot = el('div', 'cfoot');
   head.append(tt, el('span', 'sp'), helpBtn(isI ? 'input' : isO ? 'outputs' : isSk ? 'skill' : isPk ? 'pick' : isK ? a.type : 'artifact'));
-  head.append(icb('ico sm card-full', 'full', 'Toggle full screen (Esc to exit)', (e) => { e.stopPropagation(); toggleFull(id); }));
+  head.append(icb('ico sm card-full fsbtn', 'full', 'Toggle full screen (Esc to exit)', (e) => { e.stopPropagation(); toggleFull(id); }));
   const btn = (t, fn) => { const b = el('button', 'cbtn', t); b.onclick = (e) => { e.stopPropagation(); fn(); }; head.append(b); return b; };
   if (a.type === 'term') btn('Restart', () => { const sd = panelSid(G); if (sd) { termAdd(sd, '^C\n'); call('panel:term:restart', sd); } });
   if (isI || isO || isK || isPk) {} else if (isP) { btn('Open in panel', () => dock(a.url)); }
@@ -930,9 +932,10 @@ function buildCard(id, a) {
     const label = isP ? a.url : base(a.path), del = btn('Delete', () => deleteArtifact(a, G.projectId));
     del.classList.add('artifact-delete'); del.setAttribute('aria-label', `Delete ${label} from Relay`); del.title = 'Delete from Relay; keep the original file on disk';
     del.addEventListener('keydown', e => { if (e.code === 'Space') e.stopPropagation(); }); // keep canvas panning from swallowing button activation
-    head.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e, [['Open', () => openArt(a)], ['Delete from Relay', () => deleteArtifact(a, G.projectId)], ...(G.auto ? [] : [['Remove from canvas', () => rmCard()]])]); });
+    head.addEventListener('contextmenu', e => { if (selMenu(e, id)) return; e.preventDefault(); e.stopPropagation(); menu(e, [['Open', () => openArt(a)], ['Delete from Relay', () => deleteArtifact(a, G.projectId)], ...(G.auto ? [] : [['Remove from canvas', () => rmCard()]])]); });
   }
   const rmCard = () => { H(G); if (a.type === 'file' || a.type === 'preview') { store.hiddenArts ||= {}; store.hiddenArts[a.sid + '|' + id] = 1; } G.cards = G.cards.filter((x) => artId(x) !== id); G.flows = G.flows.filter((f) => f.to !== id && f.from !== id); G.skillLinks = (G.skillLinks || []).filter((l) => l.from !== id); delete G.layout[id]; save(); c.root.remove(); cards.delete(id); c.dispose?.(); reconcile(); renderSide(); };
+  c.rm = rmCard;
   if (!G.auto) { btn('Remove', rmCard).classList.add('cx'); if (!(a.type === 'file' || isP)) head.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e, [['Remove from canvas', rmCard]]); }); }
   if (!G.auto) head.querySelector('.cx').title = 'Remove from canvas';
   const s = sess(a.sid);
@@ -1009,6 +1012,22 @@ function fillFiles(c, body) {
   kids('', 0, box);
 }
 const FILL = { term: fillTerm, changes: fillChanges, files: fillFiles };
+// ---------- extension hooks for game.js / memory.js / factory.js (Phase 0). Events: document 'relay:<name>' CustomEvents with detail. ----------
+// Emitted: chat-created {sid}, flow-added {from,to}, turn-done {sid}, vault-changed {projectId}, vault-saved {}, factory-built {boss,sids} (sent by factory.js), canvas-action {id}.
+const relayEmit = (name, detail = {}) => { try { document.dispatchEvent(new CustomEvent('relay:' + name, { detail })); } catch {} };
+const paneBars = []; // fn(pane, barElement): add controls to a chat's model bar (existing and future chats)
+window.RelayExt = {
+  emit: relayEmit, on: (name, fn) => document.addEventListener('relay:' + name, (e) => fn(e.detail)),
+  panel(type, title, w, h, fill, about) { PANEL[type] = [title, w, h]; FILL[type] = fill; ABOUT[type] ||= [title + ' card', about || title + ' card.']; }, // a new canvas card type; fill(c, body) like fillTerm
+  addPanel: (type, x, y) => mg && !mg.auto && addPanel(mg, type, x, y), palette: [], // palette: push () => [{label, kind, run}] providers
+  pasteFlow: (text, at) => pasteFlow(text, at || (mg ? toWorld(innerWidth / 2, innerHeight / 2) : { x: 0, y: 0 })),
+  call: (...a) => call(...a), toast: (m) => toastMsg(m), sess, group: () => mg, sessions: () => tree.sessions, projectId: () => mg?.projectId || tree.projects[0]?.id,
+  paneBar(fn) { paneBars.push(fn); for (const p of panes.values()) try { fn(p, p.model); } catch {} },
+  addOutputs: (name, x = 40, y = 40) => { if (!mg || mg.auto) return; const k = addOutputs(mg, x, y), c = mg.cards.find((c) => artId(c) === k); if (c) c.name = name; save(); reconcile(); return k; },
+  editJob: (sid) => { const p = panes.get(sid); p ? editChatJob(p) : toastMsg('Select a chat first'); },
+  store, save, openVault: (pid) => openVault(pid), selectedChat: () => (sel && sess(sel) ? sel : null), refresh: () => refreshTree(),
+  game: { on: () => !!store.game, set(v) { if (v) store.game = true; else delete store.game; save(); relayEmit('game-toggled', { on: !!v }); } }, // the only place the game flag lives; false = nothing added, nothing written
+};
 bridge.on('panel:term:data', (d) => d && termAdd(d.sid, d.data));
 bridge.on('panel:term:exit', (d) => d && termAdd(d.sid, `[shell exited${d.code != null ? ' ' + d.code : ''}]\n`));
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.card')) for (const o of cards.values()) o.root.classList.remove('live'); });
@@ -1082,6 +1101,12 @@ function showEmpty() {
   const e = $('#empty'), none = !tree.projects.length; e.hidden = !none && (panes.size + cards.size > 0 || $('#canvas').hidden);
   $('#emptyt').textContent = none ? 'Open a folder to start' : mg ? (mg.auto ? 'No artifacts yet. Preview URLs and files edited in chats show up here.' : 'This canvas is empty. Right-click it to start a chat or add an existing one.') : 'Pick a canvas or artifact from the sidebar.';
   $('#emptyb').hidden = !none;
+  const ea = $('#emptyacts'); ea.hidden = none || !mg || mg.auto; if (!ea.hidden && !ea.children.length) {
+    const b = (t, fn) => { const x = el('button', 'btn', t); x.onclick = fn; ea.append(x); };
+    b('New chat', () => $('#rail [data-act="chat"]').click()); b('New flow', () => { const a = findSpot(mg); newFlowHere(a.x, a.y); });
+    b('Paste', () => { const r = cv.getBoundingClientRect(); navigator.clipboard?.readText().then((t) => pasteFlow(t, toWorld(r.left + r.width / 2, r.top + r.height / 2)), () => toastMsg("Couldn't read the clipboard")); });
+    b('Build a factory', () => relayEmit('open-factory'));
+  }
 }
 function openPane(sid) { if (!mg || !sess(sid)) return; assign(sid, mg); save(); reconcile(); focusPane(sid); reveal(sid); }
 function openSession(sid) {
@@ -1107,8 +1132,10 @@ function dragBy(h, o) { // pointer-drag a handle: o.ok(e) gate, o.z() zoom, o.do
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
   });
 }
+let linkRaf = 0; const linkRO = new ResizeObserver(() => { if (!linkRaf) linkRaf = requestAnimationFrame(() => { linkRaf = 0; drawLinks(); }); });
 function movable(p, head, id, alive) { // drag by header + persist resize, shared by chat panes and artifact cards (world coordinates)
   const G = p.G, root = p.root; let rsT = 0, gx = 0, gy = 0, grp = null;
+  linkRO.observe(root); // re-route arrows whenever any box appears or changes size (new cards, growing chats)
   dragBy(head, { ok: (e) => !(e.target.closest('button') || e.button || root.classList.contains('full') || cv.classList.contains('tile') || cv.classList.contains('space')), z: () => V().z, down: () => { ({ x: gx, y: gy } = G.layout[id]); grp = selGroup(G, id); }, start: () => H(G), move: (dx, dy) => { if (pref('snap')) { dx = Math.round((gx + dx) / 22) * 22 - gx; dy = Math.round((gy + dy) / 22) * 22 - gy; } const q = G.layout[id]; q.x = gx + dx; q.y = gy + dy; applyGeom(p); moveGroup(G, grp, dx, dy); if (!grp.it.length) clearOverlaps(id); drawLinks(); }, end: () => { clearOverlaps(id); drawLinks(); save(); } });
   new ResizeObserver(() => {
     const g = G.layout[id]; if (!g || !alive() || root.classList.contains('full') || cv.classList.contains('tile') || cv.classList.contains('fs') || Date.now() < lockUntil) return; const w = root.offsetWidth, h = root.offsetHeight; if (!w || !h) return;
@@ -1122,7 +1149,7 @@ function buildPane(sid) {
   crown.hidden = true;
   const mchip = el('span', 'chip mode'), sp = el('span', 'sp'), spawn = icb('ico sm', 'branch', 'Start a child chat owned by this one'), more = icb('ico sm', 'more', 'Chat actions'), x = icb('ico sm pclose', 'x', 'Remove from canvas');
   spawn.setAttribute('aria-pressed', 'false');
-  const fsB = icb('ico sm', 'full', 'Full screen (Esc to exit, Ctrl+↑/↓ to switch)', () => toggleFull(sid));
+  const fsB = icb('ico sm fsbtn', 'full', 'Full screen (Esc to exit, Ctrl+↑/↓ to switch)', () => toggleFull(sid));
   head.append(crown, tt, chip, mchip, sp, helpBtn('chat'), fsB, more, x); mchip.hidden = true; // child chats come from @spawn now; no manual toggle
   const log = el('div', 'log'); log.setAttribute('role', 'log');
   const work = el('div', 'work'), wd = el('span', 'wdot'), wt = el('span'); work.append(wd, wt); work.hidden = true;
@@ -1136,6 +1163,7 @@ function buildPane(sid) {
   p.files = []; p.chips = el('div', 'chips'); p.chips.hidden = true;
   cb.append(model, sp2, send); comp.append(p.chips, ta, cb); p.qbox = el('div', 'qbox'); p.qbox.hidden = true; p.qbox.setAttribute('role', 'status'); p.queue = []; root.append(head, log, work, p.qbox, comp);
   Object.assign(p, { tt, chip, mchip, crown, log, work, wt, ta, model, send });
+  for (const f of paneBars) try { f(p, model); } catch {}
   root.dataset.id = sid;
   // connect dots live outside the pane (it clips its overflow), one per side, in a sibling box that follows the pane
   const fhs = el('div', 'fhs'); p.fhs = fhs;
@@ -1149,7 +1177,7 @@ function buildPane(sid) {
   movable(p, head, sid, () => panes.get(sid) === p);
   const items = () => { const s = sess(sid); return [['Job title and instructions', () => editChatJob(p)], ['Rename chat', () => renamePane(p)], ['Delete chat', () => confirmPane(p, `Delete "${s?.title}"? Its history is removed.`, 'Delete', () => delSession(s))], ['Export', () => call('chat:export', sid)], ['Remove from canvas', () => closePane(sid)], ['Permission mode', null], ...PMODES.map(([k, n]) => [(p.info?.mode || 'edits') === k ? [n, ic('check')] : n, () => setMode(p, k)]), [store.boss === sid ? 'Unmark boss' : 'Mark as boss', () => { store.boss = store.boss === sid ? null : sid; save(); for (const q of panes.values()) updateHead(q); }]]; };
   const arrowItems = () => [...items(), ...p.G.flows.filter(f => f.from === sid).map(f => ['Edit arrow to ' + nameOf(f.to), () => editFlow(p.G, f)])];
-  more.onclick = (e) => menu(e, arrowItems()); head.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); menu(e, arrowItems()); });
+  more.onclick = (e) => menu(e, arrowItems()); head.addEventListener('contextmenu', (e) => { if (selMenu(e, sid)) return; e.preventDefault(); e.stopPropagation(); menu(e, arrowItems()); });
   x.onclick = () => (pref('confirmRemove') ? confirmPane(p, `Remove "${sess(sid)?.title}" from the canvas? The chat is kept.`, 'Remove', () => closePane(sid)) : closePane(sid));
   spawn.onclick = () => { p.spawn = !p.spawn; spawn.classList.toggle('on', p.spawn); spawn.setAttribute('aria-pressed', p.spawn); setPlaceholder(p); ta.focus(); };
   send.onclick = () => (send.classList.contains('stop') ? (userStop.add(sid), call('chat:stop', sid)) : submit(p));
@@ -1304,7 +1332,7 @@ function addMsg(p, m) {
     const made = [...new Set([...msgFiles(m), ...(m.activity || []).filter((x) => x.file && x.kind === 'create').map((x) => x.abs || x.file)])].map((path) => ({ type: 'file', path, sid: p.sid }))
       .concat([...new Set((String(m.text || '').match(URL_RE) || []).map((u) => u.replace(/[.,;:!?]+$/, '')))].map((url) => ({ type: 'preview', url, sid: p.sid })));
     store.hiddenArts ||= {};
-    for (const a of made) {
+    for (const a of pref('artifacts') ? made : []) { // Artifacts toggle (rail / settings)
       const k = p.sid + '|' + artId(a); if (store.hiddenArts[k] || artDeleted(a)) continue;
       queueMicrotask(() => {
         const G = p.G, id = artId(a);
@@ -1412,76 +1440,99 @@ async function submit(p) {
     const G = p.G, g = G.layout[p.sid]; H(G); assign(child.id, G); G.ownerLinks.push([p.sid, child.id]); awaiting.add(child.id); G.layout[child.id] = slotNext(G, g); save(); setTimeout(clearOverlaps, 0);
     await refreshTree(); if (mg === G) openPane(child.id); call('chat:send', child.id, text, [], {}); return;
   }
-  const files = p.files; p.files = []; renderChips(p); call('chat:send', p.sid, text, files, { queue: true }); // main queues it (and pushes chat:queue) while the chat is busy
+  const files = p.files; p.files = []; renderChips(p); relayEmit('user-message', { sid: p.sid }); call('chat:send', p.sid, text, files, { queue: true }); // main queues it (and pushes chat:queue) while the chat is busy
 }
 
 // ---------- links ----------
 const curve = (x1, y1, x2, y2) => { const dx = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1} ${y1}C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`; };
 // box-to-box connector: leaves/enters on the facing sides, control points along each side's normal
+// Strict routing: every connector is right-angled with rounded corners (no curves). A* over the grid made of box edges, with a bend penalty;
+// ports and middle segments are spread into 10px lanes against everything already drawn in this pass (laneCtx, set by drawLinks).
+let laneCtx = null; const LANE = 10, BEND = 24;
+function claimPort(p, n, box) { // nearest free port on this side, spreading along the side in LANE steps
+  const t = { x: -n.y, y: n.x }, lo = n.x ? box.y + 6 : box.x + 6, hi = n.x ? box.y + box.h - 6 : box.x + box.w - 6;
+  for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+    const q = { x: p.x + t.x * k * LANE, y: p.y + t.y * k * LANE }, c = n.x ? q.y : q.x; if (c < lo || c > hi) continue;
+    if (!laneCtx.ports.some(o => Math.hypot(o.x - q.x, o.y - q.y) < LANE - 1)) { laneCtx.ports.push(q); return q; }
+  }
+  return p;
+}
+const segOf = (p, q) => (p.y === q.y ? { h: true, c: p.y, a: Math.min(p.x, q.x), b: Math.max(p.x, q.x) } : { h: false, c: p.x, a: Math.min(p.y, q.y), b: Math.max(p.y, q.y) });
+const segClash = (g) => laneCtx.segs.some(o => o.h === g.h && Math.abs(o.c - g.c) < LANE - 1 && Math.min(o.b, g.b) - Math.max(o.a, g.a) > 1);
+const segCross = (a, b, r) => { // axis-aligned segment strictly through a rectangle
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  return x1 > r.x && x0 < r.x + r.w && y1 > r.y && y0 < r.y + r.h && (x1 > x0 ? y0 > r.y && y0 < r.y + r.h : x0 > r.x && x0 < r.x + r.w);
+};
 function link(A, B, f = 0.5, paired = false, obstacles = []) { // f: where along A's facing side the line starts (0..1), so sibling lines fan out
   const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 }, gx = Math.max(B.x - (A.x + A.w), A.x - (B.x + B.w)), gy = Math.max(B.y - (A.y + A.h), A.y - (B.y + B.h));
   let s, e, ns, ne;
   if (gx >= gy) { const r = bc.x >= ac.x; s = { x: r ? A.x + A.w : A.x, y: A.y + A.h * f }; e = { x: r ? B.x : B.x + B.w, y: bc.y }; ns = { x: r ? 1 : -1, y: 0 }; ne = { x: r ? -1 : 1, y: 0 }; }
   else { const d = bc.y >= ac.y; s = { x: A.x + A.w * f, y: d ? A.y + A.h : A.y }; e = { x: bc.x, y: d ? B.y : B.y + B.h }; ns = { x: 0, y: d ? 1 : -1 }; ne = { x: 0, y: d ? -1 : 1 }; }
   // The local tangent flips on the return trip, placing reciprocal arrows on opposite sides.
-  const tangent = { x: -ns.y, y: ns.x }, lane = paired ? Math.min(24, (ns.x ? Math.min(A.h, B.h) : Math.min(A.w, B.w)) / 6) : 0;
-  s = { x: s.x + tangent.x * lane, y: s.y + tangent.y * lane };
-  e = { x: e.x + tangent.x * lane, y: e.y + tangent.y * lane };
-  const k = Math.min(160, Math.max(36, Math.hypot(e.x - s.x, e.y - s.y) * 0.4)), ee = { x: e.x + ne.x * 6, y: e.y + ne.y * 6 }; // stop short so the head sits on the edge
-  const bow = paired ? 40 : 0, c1 = { x: s.x + ns.x * k + tangent.x * bow, y: s.y + ns.y * k + tangent.y * bow }, c2 = { x: ee.x + ne.x * k + tangent.x * bow, y: ee.y + ne.y * k + tangent.y * bow };
-  const mid = { x: (s.x + 3 * c1.x + 3 * c2.x + ee.x) / 8, y: (s.y + 3 * c1.y + 3 * c2.y + ee.y) / 8 };
-  const label = { x: mid.x + (paired ? tangent.x * 10 : 0), y: mid.y - 9, anchor: paired && tangent.x ? (tangent.x < 0 ? 'end' : 'start') : 'middle' };
-  const points = Array.from({ length: 65 }, (_, i) => { const t = i / 64, u = 1 - t; return { x: u ** 3 * s.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t ** 3 * ee.x, y: u ** 3 * s.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t ** 3 * ee.y }; });
-  // Segment/rectangle clipping also catches narrow obstacles between curve samples.
-  const crosses = (a, b, r) => {
-    let lo = 0, hi = 1;
-    for (const [v, delta, min, max] of [[a.x, b.x - a.x, r.x, r.x + r.w], [a.y, b.y - a.y, r.y, r.y + r.h]]) {
-      if (!delta) { if (v <= min || v >= max) return false; }
-      else { const t1 = (min - v) / delta, t2 = (max - v) / delta; lo = Math.max(lo, Math.min(t1, t2)); hi = Math.min(hi, Math.max(t1, t2)); }
-    }
-    return hi > lo && hi > 0 && lo < 1;
-  };
-  if (!obstacles.some(r => points.some((p, i) => i && crosses(points[i - 1], p, r)))) return { d: `M${s.x} ${s.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${ee.x} ${ee.y}`, s, e, label, points };
-  // A visibility grid uses only box edges, so its size follows the canvas box count.
-  // Reciprocal routes use different clearances as well as different attachment lanes.
-  const clearance = paired ? (ns.x + ns.y > 0 ? 8 : 20) : 8;
-  const rects = obstacles.map(r => ({ x: r.x - clearance, y: r.y - clearance, w: r.w + 2 * clearance, h: r.h + 2 * clearance }));
-  for (const r of [A, B]) rects.push({ x: r.x - 16, y: r.y - 16, w: r.w + 32, h: r.h + 32 });
+  const tangent = { x: -ns.y, y: ns.x }, lane = paired ? Math.min(32, (ns.x ? Math.min(A.h, B.h) : Math.min(A.w, B.w)) / 6) : 0;
+  s = { x: s.x + tangent.x * lane, y: s.y + tangent.y * lane }; e = { x: e.x + tangent.x * lane, y: e.y + tangent.y * lane };
+  if (laneCtx) { s = claimPort(s, ns, A); e = claimPort(e, ne, B); }
+  const ee = { x: e.x + ne.x * 6, y: e.y + ne.y * 6 }; // stop short so the head sits on the edge
   const start = { x: s.x + ns.x * 16, y: s.y + ns.y * 16 }, end = { x: ee.x + ne.x * 10, y: ee.y + ne.y * 10 };
-  const xs = [...new Set([start.x, end.x, ...rects.flatMap(r => [r.x, r.x + r.w])])].sort((a, b) => a - b);
-  const ys = [...new Set([start.y, end.y, ...rects.flatMap(r => [r.y, r.y + r.h])])].sort((a, b) => a - b);
-  const nx = xs.length, index = p => ys.indexOf(p.y) * nx + xs.indexOf(p.x), pos = i => ({ x: xs[i % nx], y: ys[Math.floor(i / nx)] });
-  const first = index(start), last = index(end), costs = new Map([[first, 0]]), prev = new Map(), open = [first], closed = new Set();
-  const score = i => costs.get(i) + Math.abs(pos(i).x - end.x) + Math.abs(pos(i).y - end.y);
-  while (open.length) {
-    open.sort((a, b) => score(b) - score(a)); const at = open.pop(); if (closed.has(at)) continue; if (at === last) break; closed.add(at);
-    const a = pos(at), x = at % nx, y = Math.floor(at / nx);
-    for (const next of [x > 0 ? at - 1 : -1, x + 1 < nx ? at + 1 : -1, y > 0 ? at - nx : -1, y + 1 < ys.length ? at + nx : -1]) {
-      if (next < 0 || closed.has(next)) continue; const b = pos(next); if (rects.some(r => crosses(a, b, r))) continue;
-      const cost = costs.get(at) + Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-      if (cost >= (costs.get(next) ?? Infinity)) continue; costs.set(next, cost); prev.set(next, at); open.push(next);
+  const clearance = paired ? (ns.x + ns.y > 0 ? 8 : 20) : 8, inflate = (r, c) => ({ x: r.x - c, y: r.y - c, w: r.w + 2 * c, h: r.h + 2 * c });
+  const inside = (p, r) => p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
+  const search = (rects) => { // -> polyline start..end, or null
+    const xs = [...new Set([start.x, end.x, ...rects.flatMap(r => [r.x, r.x + r.w])])].sort((a, b) => a - b), ys = [...new Set([start.y, end.y, ...rects.flatMap(r => [r.y, r.y + r.h])])].sort((a, b) => a - b);
+    const nx = xs.length, xi = new Map(xs.map((v, i) => [v, i])), yi = new Map(ys.map((v, i) => [v, i])), pos = i => ({ x: xs[i % nx], y: ys[Math.floor(i / nx)] });
+    const first = yi.get(start.y) * nx + xi.get(start.x), last = yi.get(end.y) * nx + xi.get(end.x), cost = new Map([[first, 0]]), prev = new Map(), done = new Set(), heap = [[0, first]];
+    const hpush = n => { heap.push(n); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const hpop = () => { const top = heap[0], l = heap.pop(); if (heap.length) { heap[0] = l; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    const blocked = (a, b) => { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; return rects.some(r => mx > r.x && mx < r.x + r.w && my > r.y && my < r.y + r.h); };
+    while (heap.length) {
+      const at = hpop()[1]; if (done.has(at)) continue; if (at === last) break; done.add(at);
+      const a = pos(at), x = at % nx, y = Math.floor(at / nx), pv = prev.has(at) ? pos(prev.get(at)) : null, dir = pv ? { x: Math.sign(a.x - pv.x), y: Math.sign(a.y - pv.y) } : ns;
+      for (const next of [x > 0 ? at - 1 : -1, x + 1 < nx ? at + 1 : -1, y > 0 ? at - nx : -1, y + 1 < ys.length ? at + nx : -1]) {
+        if (next < 0 || done.has(next)) continue; const b = pos(next); if (blocked(a, b)) continue;
+        const nd = { x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) }, c = cost.get(at) + Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + (nd.x === dir.x && nd.y === dir.y ? 0 : BEND);
+        if (c >= (cost.get(next) ?? Infinity)) continue; cost.set(next, c); prev.set(next, at); hpush([c + Math.abs(b.x - end.x) + Math.abs(b.y - end.y), next]);
+      }
     }
+    if (!cost.has(last)) return null; const out = [end]; for (let i = last; i !== first;) { i = prev.get(i); out.unshift(pos(i)); } return out;
+  };
+  const others = obstacles.map(r => inflate(r, clearance)), ab = [A, B].map(r => inflate(r, 16));
+  // Overlapping boxes can cover a port: retry without the obstacles that cover it (they become one merged shape with the boxes), then without the box margins, then a plain Z.
+  let path = search([...others, ...ab]) || search([...others.filter(r => !inside(start, r) && !inside(end, r)), ...ab.filter(r => !inside(start, r) && !inside(end, r))]) || search(others.filter(r => !inside(start, r) && !inside(end, r)));
+  if (!path) { const hz = !!ns.x, mid = hz ? { x: (s.x + ee.x) / 2 } : { y: (s.y + ee.y) / 2 }; path = hz ? [start, { x: mid.x, y: start.y }, { x: mid.x, y: end.y }, end] : [start, { x: start.x, y: mid.y }, { x: end.x, y: mid.y }, end]; }
+  let route = [s, ...path, ee];
+  const keep = (rt) => rt.filter((p, i) => !i || i === rt.length - 1 || (p.x - rt[i - 1].x) * (rt[i + 1].y - p.y) !== (p.y - rt[i - 1].y) * (rt[i + 1].x - p.x));
+  let bends = keep(route).filter((p, i, a) => !i || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
+  if (laneCtx) { // spread middle segments that would draw on top of an earlier arrow
+    const hard = [...obstacles, A, B]; // the ports sit on the box edges, so no margin here
+    for (let i = 1; i <= bends.length - 3; i++) {
+      const p = bends[i], q = bends[i + 1], hz = p.y === q.y; if (!segClash(segOf(p, q))) continue;
+      for (const k of [1, -1, 2, -2, 3, -3]) {
+        const d = k * LANE, p2 = hz ? { x: p.x, y: p.y + d } : { x: p.x + d, y: p.y }, q2 = hz ? { x: q.x, y: q.y + d } : { x: q.x + d, y: q.y }, a = bends[i - 1], b = bends[i + 2];
+        const keepDir = (u, v, u2, v2) => (hz ? (v.x - u.x) * (v2.x - u2.x) > 0 : (v.y - u.y) * (v2.y - u2.y) > 0); // neighbours keep their direction
+        if (!keepDir(a, p, a, p2) && (hz ? a.x !== p.x : a.y !== p.y)) { /* neighbour is perpendicular: its length changes along d */ }
+        const nb1 = hz ? (p2.y - a.y) * (p.y - a.y) > 0 : (p2.x - a.x) * (p.x - a.x) > 0, nb2 = hz ? (q2.y - b.y) * (q.y - b.y) > 0 : (q2.x - b.x) * (q.x - b.x) > 0;
+        if (!nb1 || !nb2 || segClash(segOf(p2, q2)) || hard.some(r => segCross(a, p2, r) || segCross(p2, q2, r) || segCross(q2, b, r))) continue;
+        bends[i] = p2; bends[i + 1] = q2; break;
+      }
+    }
+    for (let i = 1; i < bends.length; i++) laneCtx.segs.push(segOf(bends[i - 1], bends[i]));
   }
-  // Overlapping boxes can cover a port completely; retain an editable connector in that case.
-  if (!costs.has(last)) return { d: `M${s.x} ${s.y}C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${ee.x} ${ee.y}`, s, e, label, points };
-  const route = [end]; for (let i = last; i !== first;) { i = prev.get(i); route.unshift(pos(i)); } route.unshift(s); route.push(ee);
-  const bends = route.filter((p, i) => !i || i === route.length - 1 || (p.x - route[i - 1].x) * (route[i + 1].y - p.y) !== (p.y - route[i - 1].y) * (route[i + 1].x - p.x));
-  let d = `M${s.x} ${s.y}`;
+  let d = `M${bends[0].x} ${bends[0].y}`;
   for (let i = 1; i < bends.length - 1; i++) {
     const a = bends[i - 1], b = bends[i], c = bends[i + 1], before = Math.hypot(b.x - a.x, b.y - a.y), after = Math.hypot(c.x - b.x, c.y - b.y), radius = Math.min(8, before / 2, after / 2);
     const p = { x: b.x + (a.x - b.x) * radius / before, y: b.y + (a.y - b.y) * radius / before }, q = { x: b.x + (c.x - b.x) * radius / after, y: b.y + (c.y - b.y) * radius / after };
     d += `L${p.x} ${p.y}Q${b.x} ${b.y} ${q.x} ${q.y}`;
   }
-  d += `L${ee.x} ${ee.y}`;
-  const middle = bends[Math.floor(bends.length / 2)];
-  return { d, s, e, label: { x: middle.x, y: middle.y - 9, anchor: 'middle' }, points: bends };
+  d += `L${bends.at(-1).x} ${bends.at(-1).y}`;
+  const segs = bends.slice(1).map((q, i) => [bends[i], q]).sort((m, n) => Math.hypot(n[1].x - n[0].x, n[1].y - n[0].y) - Math.hypot(m[1].x - m[0].x, m[1].y - m[0].y)), lg = segs[0] || [s, ee];
+  return { d, s, e, label: { x: (lg[0].x + lg[1].x) / 2, y: (lg[0].y + lg[1].y) / 2 - 9, anchor: 'middle' }, points: bends, longest: lg };
 }
 const svgEl = (t, at) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in at) n.setAttribute(k, at[k]); return n; };
 // geometry from the element actually on screen (layout can lag behind a drag/resize); falls back to the saved layout
 const boxOf = (id) => { const n = (panes.get(id) || cards.get(id))?.root; return n && n.offsetWidth ? { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : mg.layout[id]; };
 const hitRect = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const pathPoints = (d) => { const p = svgEl('path', { d }), n = p.getTotalLength(), k = Math.max(2, Math.ceil(n / 10)); return Array.from({ length: k + 1 }, (_, i) => p.getPointAtLength(n * i / k)); }; // sampled points of a route, for label placement
-function drawLinks() {
+function drawLinks() { laneCtx = { ports: [], segs: [] }; try { drawLinks0(); } finally { laneCtx = null; } }
+function drawLinks0() {
   const svg = $('#links'); svg.replaceChildren(); if (!mg) return;
   svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1 9 5 0 9 2.2 5z"/></marker></defs>';
   const routeBoxes = [...new Set([...panes.keys(), ...cards.keys()])].map(id => [id, boxOf(id)]).filter(([, b]) => b);
@@ -1500,7 +1551,7 @@ function drawLinks() {
   for (const f of mg.flows) {
     const A = boxOf(f.from), B = boxOf(f.to); if (!A || !B || !(panes.has(f.from) || cards.has(f.from)) || !(panes.has(f.to) || cards.has(f.to))) continue;
     const paired = mg.flows.some(other => other.from === f.to && other.to === f.from);
-    const L = link(A, B, 0.5, paired, obstaclesFor(f.from, f.to)), d = L.d, hit = svgEl('path', { d, class: 'fhit', 'data-id': f.id }), line = svgEl('path', { d, class: 'flow' + (f.off ? ' link-off' : '') + (store.flow.capped?.[f.id] ? ' link-capped' : ''), 'marker-end': 'url(#ah)' });
+    const L = link(A, B, 0.5, paired, obstaclesFor(f.from, f.to)), d = L.d, hit = svgEl('path', { d, class: 'fhit', 'data-id': f.id }), line = svgEl('path', { d, class: 'flow' + (working.has(f.from) && !f.off ? ' busy' : '') + (f.off ? ' link-off' : '') + (store.flow.capped?.[f.id] ? ' link-capped' : ''), 'marker-end': 'url(#ah)' });
     hit.onclick = (e) => { e.stopPropagation(); editFlow(mg, f); };
     hit.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(e, [['Edit condition and prompt', () => editFlow(mg, f)], ['Delete arrow', () => delFlow(f.id)]]); };
     hit.onpointerenter = () => line.classList.add('hot'); hit.onpointerleave = () => line.classList.remove('hot');
@@ -1521,7 +1572,9 @@ function drawLinks() {
   const place = (node, spots) => { svg.append(node); const w = (node.getBBox().width || node.textContent.length * 7) + 6, at = spots.map(([x, y]) => ({ x: x - w / 2, y: y - 8, w, h: 16 })), r = at.find(free); if (!r) { node.remove(); return null; } taken.push(r); node.setAttribute('x', r.x + w / 2); node.setAttribute('y', r.y + 12); return r; };
   for (const { f, L, hit, pts } of drawn) {
     const caption = f.condition || (f.prompt ? 'Prompt' : 'Always'), text = caption.length > 38 ? caption.slice(0, 35) + '…' : caption;
-    const spots = []; for (const dy of [11, 22, 33, 44]) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]) { const p = pts[Math.round(t * (pts.length - 1))]; spots.push([p.x, p.y - dy], [p.x, p.y + dy]); }
+    const spots = [], lg = L.longest, vert = lg && lg[0].x === lg[1].x; // longest straight segment first: beside it, then along the rest of the arrow
+    if (lg) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) { const p = { x: lg[0].x + (lg[1].x - lg[0].x) * t, y: lg[0].y + (lg[1].y - lg[0].y) * t }; if (vert) for (const dx of [50, 90, 130]) spots.push([p.x + dx, p.y], [p.x - dx, p.y]); else for (const dy of [11, 22, 33]) spots.push([p.x, p.y - dy], [p.x, p.y + dy]); }
+    for (const dy of [11, 22, 33, 44]) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]) { const p = pts[Math.round(t * (pts.length - 1))]; spots.push([p.x, p.y - dy], [p.x, p.y + dy]); }
     const label = svgEl('text', { 'text-anchor': 'middle', class: 'flow-label' }); label.textContent = text; label.onclick = hit.onclick;
     const title = svgEl('title', {}); title.textContent = 'Edit arrow: ' + caption; label.append(title); if (!place(label, spots)) { const t2 = svgEl('title', {}); t2.textContent = caption; hit.append(t2); } // no free spot: show the condition as a hover tooltip on the arrow
     if (Flow.srcs(mg.flows, f.to).length > 1 && Flow.waitsForAll(mg.flows, f.to) && panes.has(f.to) && !waits.has(f.to)) {
@@ -1538,7 +1591,7 @@ function addFlow(G, from, to) {
   const card = (id) => sink(id) && G.cards.some((c) => artId(c) === id);
   if (!G || !to || to === from || !(G.sessionIds.includes(from) || (from.startsWith('pk:') && card(from))) || !(G.sessionIds.includes(to) || card(to))) return false;
   if (G.flows.some((f) => f.from === from && f.to === to)) return false;
-  H(G); G.flows.push({ id: uid(), from, to }); save(); drawLinks(); return true;
+  H(G); G.flows.push({ id: uid(), from, to }); save(); drawLinks(); relayEmit('flow-added', { from, to }); return true;
 }
 function addSkillLink(G, from, to) {
   if (!G || !to || !G.sessionIds.includes(to) || !G.cards.some((c) => artId(c) === from)) return false;
@@ -1714,17 +1767,21 @@ function flowDrag(e, from, side = 'r') {
   const up = (ev) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); tmp.remove(); tgt?.classList.remove('drop'); const id = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.pane')?.dataset.id; if (mg === G) skillFrom ? addSkillLink(G, from, id) : addFlow(G, from, id); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
-async function onTurnDone(sid) { // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
+async function onTurnDone(sid) { relayEmit('turn-done', { sid }); // (chat-done below carries the message) // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
   const G0 = store.groups.find((g) => g.ownerLinks.some((l) => l[1] === sid)), up = G0?.ownerLinks.find((l) => l[1] === sid)?.[0], stopped = userStop.delete(sid);
   if (stopped) { if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
   const hasFlow = store.groups.some((g) => g.flows.some((f) => f.from === sid));
-  const m = ((await call('chat:history', sid)) || []).at(-1);
+  const hist = (await call('chat:history', sid)) || [], m = hist.at(-1);
   if (!m || m.from === 'user' || m.from === 'system' || m.progress || m.at < (wstart.get(sid) || 0) - 2000) { if (up && !hasFlow) { awaiting.delete(sid); reportFlush(G0, up); } return; } // last message must be this turn's agent answer
   if (captureInput(sid, m) || m.askUser) return; // A question waits for its human answer; it is not a finished workstream.
   if (!hasFlow && !up) return;
   await managementTurns.get(sid+':'+m.at);
-  const text = Management.clean(stripSpawns(m.text));
-  if (hasFlow) { for (const G of store.groups) if (G.flows.some((f) => f.from === sid)) route(G, sid, m.at, text); save(); return; } // an outgoing arrow means "pass it on", not "report back"
+  let text = Management.clean(stripSpawns(m.text));
+  if (hasFlow && !Flow.clean(text) && Flow.markers(text).length) { // a reply that is only @route lines (e.g. an error handler's re-ask): decide with them, forward the earlier answer
+    const prev = hist.slice(0, -1).reverse().find((x) => x.from !== 'user' && x.from !== 'system' && !x.progress && !x.askUser && Flow.clean(Management.clean(stripSpawns(x.text))));
+    if (prev) text = Flow.clean(Management.clean(stripSpawns(prev.text))) + '\n' + Flow.markers(text).map((id) => '@route ' + id).join('\n');
+  }
+  if (hasFlow) { for (const G of store.groups) if (G.flows.some((f) => f.from === sid)) { relayEmit('chat-done', { sid, gid: G.id, m }); route(G, sid, m.at, text); } save(); return; } // an outgoing arrow means "pass it on", not "report back"
   if (!awaiting.delete(sid)) return; // only the first answer of a subagent reports (a later follow-up in that chat does not)
   (repBuf.get(up) || repBuf.set(up, []).get(up)).push({ c: sid, name: nameOf(sid), text }); reportFlush(G0, up);
 }
@@ -1786,7 +1843,7 @@ function route(G, sid, at, text) {
     const message = 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.';
     (store.flow.paused ||= {})[sid] = message; flowPause(sid, message);
   }
-  if (G.flows.some(f => f.from === sid && f.condition?.trim()) && !Flow.markers(text).some(id => id === 'none' || G.flows.some(f => f.from === sid && String(f.id) === id))) notice(sid, 'No valid arrow decision was returned. Send another message to evaluate the conditions.');
+  if (G.flows.some(f => f.from === sid && f.condition?.trim()) && !Flow.markers(text).some(id => id === 'none' || G.flows.some(f => f.from === sid && String(f.id) === id))) { notice(sid, 'No valid arrow decision was returned. Send another message to evaluate the conditions.'); relayEmit('route-missing', { gid: G.id, sid, at }); }
   save();
 }
 
@@ -1963,6 +2020,12 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (mg?.mode !== 'focus') exitFull(); $('#help').hidden = true; setSel([]); }
   if ((e.ctrlKey || e.metaKey) && !typing(e.target) && !cv.hidden && /^[zy]$/i.test(e.key)) { e.preventDefault(); step(e.key.toLowerCase() === 'y' || e.shiftKey); }
 });
+addEventListener('keydown', (e) => { // Delete removes the selection, ? opens shortcuts, F toggles full screen; never while typing
+  if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || e.defaultPrevented || $('dialog[open]') || !mg || cv.hidden || e.target.closest?.('#pal,#menu')) return;
+  if (e.key === 'Delete' && (mg.mode || 'canvas') === 'canvas' && (msel.size || sel)) { e.preventDefault(); removeSel(); }
+  else if (e.key === '?') { e.preventDefault(); $('#rail [data-act="help"]')?.click(); }
+  else if ((e.key === 'f' || e.key === 'F') && (sel || fsId)) { e.preventDefault(); toggleFull(sel); }
+});
 addEventListener('keyup', (e) => { if (e.code === 'Space') { space = false; cv.classList.remove('space'); } });
 addEventListener('blur', () => { space = false; cv.classList.remove('space'); });
 
@@ -2019,8 +2082,31 @@ document.addEventListener('paste', (e) => { // Ctrl+V outside text fields: paste
   const t = e.clipboardData?.getData('text/plain'); if (!t || !t.includes('"relayFlow"')) return;
   e.preventDefault(); const r = cv.getBoundingClientRect(); pasteFlow(t, toWorld(r.left + r.width / 2, r.top + r.height / 2));
 });
+function selMenu(e, id) { // right-click on one of several selected items: act on all of them
+  if (msel.size < 2 || !msel.has(id) || !mg || mg.auto) return false;
+  e.preventDefault(); e.stopPropagation(); const G = mg, n = msel.size;
+  menu(e, [[`Remove ${n} from canvas`, removeSel], ['Frame selection', () => frameSel(G)], ['Copy selection', copySel], ['Duplicate', dupSel], ['Connect in a chain', chainSel], ['Align in a row', alignRow], ['Clear selection', () => setSel([])]]); return true;
+}
+let dupNext = false, tplNext = null;
+const dupSel = () => { dupNext = true; copySel(); };
+function removeSel() { // chats leave the canvas (the chats themselves stay); undo restores
+  const G = mg; if (!G || G.auto) return; const ids = msel.size ? [...msel] : sel ? [sel] : [];
+  for (const k of ids) { if (k.startsWith('fr:')) continue; if (G.sessionIds.includes(k)) closePane(k); else cards.get(k)?.rm?.(); } setSel([]);
+}
+const chainable = () => (mg && !mg.auto ? [...msel].filter((k) => mg.sessionIds.includes(k)).sort((a, b) => mg.layout[a].x - mg.layout[b].x) : []);
+function chainSel() { // a -> b -> c by left-to-right position; refused when it would close a loop
+  const G = mg, ids = chainable(); if (!G || ids.length < 2) return toastMsg('Select two or more chats first');
+  const edges = G.flows.map((f) => [f.from, f.to]), reach = (a, b) => { const seen = new Set(), st = [a]; while (st.length) { const n = st.pop(); if (n === b) return true; if (seen.has(n)) continue; seen.add(n); for (const [x, y] of edges) if (x === n) st.push(y); } return false; };
+  const add = []; for (let i = 0; i < ids.length - 1; i++) { const [a, b] = [ids[i], ids[i + 1]]; if (edges.some(([x, y]) => x === a && y === b)) continue; if (reach(b, a)) return toastMsg('Not connected: that would make a loop'); edges.push([a, b]); add.push([a, b]); }
+  if (!add.length) return toastMsg('Already connected'); H(G); for (const [a, b] of add) G.flows.push({ id: uid(), from: a, to: b }); save(); drawLinks(); relayEmit('flow-added', { chain: true }); toastMsg(`Connected ${add.length} arrow${add.length === 1 ? '' : 's'}`);
+}
+function alignRow() { // same top edge, left to right in current order, 24px apart
+  const G = mg, ks = G && !G.auto ? [...msel].filter((k) => G.layout[k]).sort((a, b) => G.layout[a].x - G.layout[b].x) : []; if (ks.length < 2) return toastMsg('Select two or more items first');
+  H(G); let x = G.layout[ks[0]].x; const y = Math.min(...ks.map((k) => G.layout[k].y));
+  for (const k of ks) { const r = G.layout[k]; r.x = Math.round(x); r.y = y; x += r.w + 24; applyGeom(panes.get(k) || cards.get(k)); } save(); drawLinks();
+}
 async function copySel() {
-  const G = mg; if (!G) return;
+  const G = mg; if (!G) return; const dup = dupNext, tpl = tplNext; dupNext = false; tplNext = null;
   const chats = G.sessionIds.filter((k) => msel.has(k)), cs = G.cards.filter((c) => msel.has(artId(c)) && (c.type === 'outputs' || c.type === 'pick' || c.type === 'skill' || c.type === 'input' || PANEL[c.type]));
   const keep = new Set([...chats, ...cs.map(artId)]), infos = await Promise.all(chats.map((sid) => call('chat:info', sid)));
   const clip = { relayFlow: 1,
@@ -2032,6 +2118,8 @@ async function copySel() {
     skills: (G.skillLinks || []).filter((l) => keep.has(l.from) && keep.has(l.to)) };
   const n = clip.chats.length + clip.cards.length + clip.frames.length;
   if (!n) return toastMsg('Nothing to copy: file and preview cards stay with their chat');
+  if (tpl) { (store.factoryTemplates ||= []).push({ id: uid(), name: 'Selection ' + (store.factoryTemplates.length + 1), clip: { ...clip, boss: undefined } }); save(); toastMsg('Saved as a factory template'); return tpl(); }
+  if (dup) { const rs = [...clip.chats, ...clip.cards].map((o) => o.r).filter(Boolean).concat(clip.frames); const x0 = Math.min(...rs.map((r) => r.x)), x1 = Math.max(...rs.map((r) => r.x + r.w)), y0 = Math.min(...rs.map((r) => r.y)), y1 = Math.max(...rs.map((r) => r.y + r.h)); return pasteFlow(JSON.stringify(clip), { x: x1 + 40 + (x1 - x0) / 2, y: (y0 + y1) / 2 }); }
   try { await navigator.clipboard.writeText(JSON.stringify(clip)); toastMsg(`Copied ${n} item${n === 1 ? '' : 's'} and ${clip.flows.length} arrow${clip.flows.length === 1 ? '' : 's'}. Open any canvas and press Ctrl+V.`); }
   catch { toastMsg("Couldn't copy"); }
 }
@@ -2055,7 +2143,7 @@ async function pasteFlow(text, at) { // copied chats come back as new idle chats
     for (const l of clip.owners || []) if (l.every((k) => ids[k])) (G.ownerLinks ||= []).push(l.map((k) => ids[k]));
     for (const l of clip.skills || []) if (ids[l.from] && ids[l.to]) (G.skillLinks ||= []).push({ id: uid(), from: ids[l.from], to: ids[l.to] });
     save(); await refreshTree(); if (mg === G) { reconcile(); setSel([...Object.values(ids), ...fr.map((f) => 'fr:' + f.id)]); } renderSide(); drawLinks();
-    toastMsg(`Pasted ${Object.keys(ids).length + fr.length} items`);
+    toastMsg(`Pasted ${Object.keys(ids).length + fr.length} items`); return { ids };
   } catch (err) { save(); toastMsg('Paste failed: ' + err.message); } finally { pasting = false; }
 }
 
@@ -2095,12 +2183,14 @@ const RAIL = [
 ];
 for (const [k, icn, tip, fn] of RAIL) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.removeAttribute('title'); $('#rail').append(b); }
 syncHold();
+{ const sw = el('div', 'railsw'); sw.setAttribute('role', 'switch'); sw.tabIndex = 0; sw.append(el('span', '', 'Artifacts'), el('i', 'track')); const flip = () => { (store.prefs ||= {}).artifacts = !pref('artifacts'); save(); syncArt(); }; sw.onclick = flip; sw.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }; document.querySelector('#rail').prepend(sw); }
 { const g = $('#rail [data-act="github"]'), off = (why) => { if (!g) return; g.disabled = true; g.dataset.tip = 'Open Relay on GitHub: ' + why; g.setAttribute('aria-label', 'Open Relay on GitHub (unavailable: ' + why + ')'); }; // greyed out with the reason when no link can be found
   Promise.resolve(call('github:url')).then((u) => { if (!u) off('no GitHub link is set. Add one in Settings, Discord, or in package.json.'); }).catch(() => off('no GitHub link is set. Add one in Settings, Discord, or in package.json.')); }
 const HELP = [['Space + drag', 'Pan the canvas'], ['Middle-drag', 'Pan the canvas'], ['Drag empty canvas', 'Pan the canvas'], ['Ctrl + drag', 'Select everything the box touches (add Shift to keep the current selection)'], ['Ctrl/Shift + click', 'Add or remove a chat, card or frame title'], ['Ctrl + A', 'Select everything on the canvas'], ['Ctrl + C / Ctrl + V', 'Copy the selection; paste it on any canvas, in any project, as new idle chats'], ['Wheel', 'Scroll the canvas'], ['Ctrl + wheel', 'Zoom, 25% to 200%'], ['Ctrl + + / Ctrl + -', 'Zoom the canvas in or out (Ctrl + = also works)'], ['Ctrl + 0', 'Reset canvas zoom to 100%'], ['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z', 'Redo'], ['Esc', 'Exit full screen'], ['Right-click arrow', 'Delete the arrow'], ['Right-click canvas', 'Add a chat, outputs, terminal, changes or files card'], ['Rail: view mode', 'Canvas, Focus, Split or Grid; Ctrl + Up/Down switches chats in Focus']];
 { const h = $('#help'), dl = el('dl'); h.append(el('h3', '', 'Shortcuts'), dl); for (const [k, d] of HELP) dl.append(el('dt', '', k), el('dd', '', d)); }
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#help,#rail [data-act="help"]')) $('#help').hidden = true; });
 function updRail() {
+  for (const b of document.querySelectorAll('.fsbtn,#rail [data-act="full"]')) { const it = b.closest('.pane'), on = !!fsId && (!it || it.classList.contains('full')), want = on ? 'min' : 'full'; if (b.dataset.ico !== want) { b.dataset.ico = want; b.querySelector('svg')?.replaceWith(ic(want)); } }
   if (sel && !panes.has(sel) && !cards.has(sel)) sel = null;
   const h = mg ? hs(mg) : { u: [], r: [] }, dis = { chat: !mg || mg.auto, in: !mg || (mg.mode || 'canvas') !== 'canvas', out: !mg || (mg.mode || 'canvas') !== 'canvas', undo: !h.u.length, redo: !h.r.length, fit: !items().length || (mg?.mode || 'canvas') !== 'canvas', view: !mg, full: !fsId && !sel };
   syncHold(); for (const b of $('#rail').children) { if (b.dataset.act in dis) b.disabled = !!dis[b.dataset.act]; b.classList.toggle('on', (b.dataset.act === 'full' && !!fsId) || (b.dataset.act === 'help' && !$('#help').hidden) || (b.dataset.act === 'view' && !!mg && (mg.mode || 'canvas') !== 'canvas')); }
@@ -2117,7 +2207,7 @@ async function saveArtToVault(e, a) {
   const put = async (b) => {
     b ||= bs.find((x) => x.name === 'Artifacts') || await call('vault:bubble:create', pid, 'Artifacts'); if (!b) return;
     const ok = a.type === 'preview' ? await call('vault:note:add', pid, b.id, a.url, a.url) : (await call('vault:add', pid, b.id, [a.path]))?.added;
-    toastMsg(ok ? `Saved to vault → ${b.name}` : "Couldn't save to vault");
+    toastMsg(ok ? `Saved to vault → ${b.name}` : "Couldn't save to vault"); if (ok) relayEmit('vault-saved');
   };
   menu(e, [['Save to bubble', null], ...bs.map((b) => [b.name, () => put(b)]), ...(bs.some((b) => b.name === 'Artifacts') ? [] : [['New bubble "Artifacts"', () => put(null)]])]);
 }
@@ -2138,7 +2228,7 @@ $('#canvas').addEventListener('contextmenu', (e) => {
   e.preventDefault(); if (!mg || e.target.closest('#rail,#mini,#help')) return; const G = mg, { x, y } = toWorld(e.clientX, e.clientY);
   const addable = tree.sessions.filter((s) => s.projectId === G.projectId && !G.sessionIds.includes(s.id)).slice(0, 8);
   const more = () => menu(e, [...(G.auto ? [] : [['Add pick card', () => addPick(G, x, y)], ['Add frame', () => addFrame(G, x, y)], ['Add terminal', () => addPanel(G, 'term', x, y)], ['Add changes', () => addPanel(G, 'changes', x, y)], ['Add files', () => addPanel(G, 'files', x, y)]]), ...(addable.length ? [['Add existing chat', null], ...addable.map((s) => [s.title.slice(0, 32), () => { if (mg === G) { H(G); delete G.layout[s.id]; openPane(s.id); } }])] : [])]);
-  menu(e, [...(G.auto ? [] : [['New chat', () => newChatHere(x, y)], ['New flow', () => newFlowHere(x, y)], ['New outputs card', () => addOutputs(G, x, y)], ['New skill card', () => addSkill(G, x, y)], ['New input card', () => addInput(G, x, y)]]), ...((msel.size || (sel && G.layout[sel])) && !G.auto ? [['Frame selection', () => frameSel(G)]] : []), ...(msel.size && !G.auto ? [['Copy selection', copySel]] : []), ...(!G.auto ? [['Paste', () => navigator.clipboard?.readText().then((t) => pasteFlow(t, toWorld(e.clientX, e.clientY)), () => toastMsg("Couldn't read the clipboard"))]] : []), ['Auto-arrange', arrange], ['More…', () => setTimeout(more)]]);
+  menu(e, [...(G.auto ? [] : [['New chat', () => newChatHere(x, y)], ['New flow', () => newFlowHere(x, y)], ['New outputs card', () => addOutputs(G, x, y)], ['New skill card', () => addSkill(G, x, y)], ['New input card', () => addInput(G, x, y)], ...(typeof RelayFactory !== 'undefined' ? [['New memory card', () => RelayExt.addPanel('memory', x, y)], ['Build a factory…', () => relayEmit('open-factory')], ['Add error handler', () => RelayFactory.addErrorHandler()]] : [])]), ...((msel.size || (sel && G.layout[sel])) && !G.auto ? [['Frame selection', () => frameSel(G)]] : []), ...(msel.size && !G.auto ? [['Copy selection', copySel]] : []), ...(!G.auto ? [['Paste', () => navigator.clipboard?.readText().then((t) => pasteFlow(t, toWorld(e.clientX, e.clientY)), () => toastMsg("Couldn't read the clipboard"))]] : []), ['Auto-arrange', arrange], ['More…', () => setTimeout(more)]]);
 });
 function arrange() {
   if (!mg) return; H(mg); const per = Math.max(1, Math.floor(($('#canvas').clientWidth - 24) / 544)); let i = 0;
@@ -2266,10 +2356,14 @@ async function secGeneral(box) {
 const PREFS = [ // [key, title, help, default]; saved on this device, applied immediately
   ['snap', 'Snap to grid', 'Chats, cards and selections snap to the canvas dots while you drag them.', false],
   ['wheelZoom', 'Mouse wheel zooms', 'Scroll the wheel over empty canvas to zoom instead of pan. Ctrl + wheel always zooms.', false],
+  ['artifacts', 'Create artifact cards on the canvas', 'Files and localhost previews a chat makes get their own card beside it. Off: nothing new is added.', true],
   ['doneToast', 'Notify when a chat finishes', 'Show a small notice you can click to jump to the chat.', true],
+  ['errorHandler', 'Error handler', 'Watches arrows for missing decisions and crashes and may start one retry or re-ask (paid). Off: nothing is watched and nothing is sent.', false],
   ['confirmRemove', 'Confirm before removing a chat from the canvas', 'Removing only takes it off the canvas; the chat itself is kept.', false],
 ];
+function syncArt() { const b = document.querySelector('#rail .railsw'); if (!b) return; const on = !!pref('artifacts'); b.setAttribute('aria-checked', String(on)); b.title = 'Artifact cards on the canvas: ' + (on ? 'on' : 'off'); }
 const pref = (k) => (store.prefs && k in store.prefs ? store.prefs[k] : PREFS.find((p) => p[0] === k)?.[3]);
+syncArt();
 function secCanvas(box) {
   box.append(stHead('Canvas & chats', 'How the canvas behaves on this device. Changes apply right away.'));
   const group = el('section', 'stgroup'); group.append(el('h3', 'stgh', 'Behaviour'));
@@ -2277,7 +2371,7 @@ function secCanvas(box) {
     const row = el('div', 'stsetting'), info = el('div', 'stsetting-info stname'), sw = el('button', 'stswitch'), id = 'pref-' + k, label = el('label', '', title), desc = el('p', 'sthelp', help);
     sw.id = id; sw.type = 'button'; sw.setAttribute('role', 'switch'); label.htmlFor = id; desc.id = id + '-help'; sw.setAttribute('aria-describedby', desc.id);
     const paint = () => sw.setAttribute('aria-checked', String(!!pref(k)));
-    sw.onclick = () => { (store.prefs ||= {})[k] = !pref(k); save(); paint(); }; paint();
+    sw.onclick = () => { (store.prefs ||= {})[k] = !pref(k); save(); paint(); syncArt(); }; paint();
     info.append(label, desc); row.append(info, sw); group.append(row);
   }
   box.append(group);
@@ -2419,6 +2513,8 @@ function secAppearance(box) {
   }
   box.append(el('span', 'stlbl', 'Theme'), seg, el('span', 'stlbl', 'Accent'), sw);
   window.RelayVisual && window.RelayVisual.mountControls(box);
+  const gl = el('label', 'stsetting'), gc = el('input'); gc.type = 'checkbox'; gc.checked = window.RelayExt.game.on(); gc.onchange = () => window.RelayExt.game.set(gc.checked);
+  gl.append(gc, el('span', 'stname', ' Game mode (XP, levels and achievements; cosmetic only, never locks a feature)')); box.append(el('span', 'stlbl', 'Game mode'), gl);
 }
 
 async function discordInfo() {
@@ -2467,6 +2563,17 @@ function palSource() {
   for (const g of store.groups) if (!g.auto && proj(g.projectId)) add(g.name, 'Group · ' + pn(g.projectId), () => openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }));
   for (const s of tree.sessions) add(s.title, 'Chat · ' + pn(s.projectId), () => openSession(s.id));
   for (const p of tree.projects) add(p.name + ' Vault', 'Vault', () => openVault(p.id));
+  for (const f of window.RelayExt?.palette || []) try { out.push(...f()); } catch {}
+  if (mg && !mg.auto && (mg.mode || 'canvas') === 'canvas') { // canvas actions, grouped by kind
+    const r = cv.getBoundingClientRect(), c = toWorld(r.left + r.width / 2, r.top + r.height / 2), at = () => findSpot(mg), K = ['Create', 'Selection', 'View'].map((k) => 'Canvas · ' + k);
+    add('New chat on canvas', K[0], () => { const a = at(); newChatHere(a.x, a.y); }); add('New flow (two chats joined)', K[0], () => { const a = at(); newFlowHere(a.x, a.y); });
+    add('New outputs card', K[0], () => { const a = at(); addOutputs(mg, a.x, a.y); }); add('New skill card', K[0], () => { const a = at(); addSkill(mg, a.x, a.y); }); add('New input card', K[0], () => { const a = at(); addInput(mg, a.x, a.y); });
+    for (const t of Object.keys(PANEL)) add('New ' + PANEL[t][0] + ' card', K[0], () => { const a = at(); addPanel(mg, t, a.x, a.y); });
+    add('Paste copied chats', K[0], () => navigator.clipboard?.readText().then((t) => pasteFlow(t, c), () => toastMsg("Couldn't read the clipboard")));
+    add('Select all', K[1], () => setSel(allSel())); add('Frame selection', K[1], () => frameSel(mg)); add('Copy selection', K[1], copySel); add('Duplicate selection', K[1], dupSel);
+    add('Connect selection in a chain', K[1], chainSel); add('Align selection in a row', K[1], alignRow); add('Remove selection from canvas', K[1], removeSel);
+    add('Undo', K[2], () => step(false)); add('Redo', K[2], () => step(true)); add('Auto-arrange', K[2], arrange); add('Show shortcuts', K[2], () => $('#rail [data-act="help"]')?.click());
+  }
   add('Usage', 'Page', () => openTab({ id: 'usage', kind: 'usage' }));
   add('Settings', 'Page', () => openSettings()); for (const [id, n] of SECS) add('Settings: ' + n, 'Page', () => openSettings(id));
   return out;
@@ -2509,7 +2616,7 @@ function palOpen() {
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
+bridge.on('chat:msg', (m) => { if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
 bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
@@ -2536,3 +2643,21 @@ bridge.on('limits:state', (l) => { lim = l; renderLimits(); });
   if (!store.tabs.some((t) => t.id === store.active)) store.active = store.tabs[0]?.id ?? null;
   activate(store.active); $('#limref').append(ic('reload')); $('#limref').onclick = (e) => { e.stopPropagation(); refreshLimits(e.currentTarget); }; refreshLimits(); setInterval(() => refreshLimits(), 60000); loadPickCfg();
 })();
+
+// ---------- wire factory.js / errors.js (loaded after this file, so run once the page has parsed) ----------
+addEventListener('DOMContentLoaded', () => {
+  const ready = () => !!mg && !mg.auto, gidOf = (sid) => store.groups.find((g) => g.sessionIds.includes(sid))?.id;
+  if (typeof RelayFactory !== 'undefined') {
+    RelayFactory.init({ canvas: cv, ready, emit: relayEmit, toast: toastMsg, toWorld, pasteFlow, center: () => { const r = cv.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); },
+      templates: () => store.factoryTemplates || [], saveSelection: (done) => { if (msel.size < 1) return toastMsg('Select chats first'); tplNext = done; copySel(); },
+      setErrorHandler: (sid) => { if (mg) { mg.errorHandler = sid; save(); } }, setBoss: (sid) => { store.boss = sid; save(); for (const p of panes.values()) p.crown.hidden = store.boss !== p.sid; } });
+    RelayExt.on('open-factory', () => RelayFactory.open());
+  }
+  if (typeof RelayErrors !== 'undefined') RelayErrors.init({ on: RelayExt.on, enabled: () => !!pref('errorHandler'), now: () => Date.now(), log: (gid) => (store.errlog ||= {})[gid] || [], setLog: (gid, l) => { (store.errlog ||= {})[gid] = l; save(); }, changed: (gid) => relayEmit('errlog-changed', { gid }),
+    handlerSid: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(G.errorHandler) ? G.errorHandler : G?.sessionIds.find((sid) => /error handler/i.test(sess(sid)?.title || '')); }, held: () => holdOn(), stopped: (sid) => userStop.has(sid),
+    flowsFrom: (gid, sid) => (store.groups.find((g) => g.id === gid)?.flows || []).filter((f) => f.from === sid), retry: (sid) => bridge.call('chat:retry', sid), send: (sid, text) => call('chat:send', sid, text, [], { queue: true }) });
+  if (typeof RelayAutopilot !== 'undefined') RelayAutopilot.init({ on: RelayExt.on, store, save, now: () => Date.now(), call, toast: toastMsg, errors: window.RelayErrors, addOutputs: (n) => RelayExt.addOutputs(n), handlerOn: () => !!pref('errorHandler'),
+    held: () => holdOn(), gid: () => mg?.id, working: async (gid) => { const g = store.groups.find((x) => x.id === gid), w = await call('sessions:working').catch(() => []); return (w || []).filter((s) => g?.sessionIds.includes(s)); },
+    boss: () => (mg?.sessionIds.includes(store.boss) ? store.boss : null), projectId: () => mg?.projectId, inGroup: (gid, sid) => !!store.groups.find((x) => x.id === gid)?.sessionIds.includes(sid), providers: () => ['claude', 'codex'],
+    provider: async (sid) => (await call('chat:info', sid).catch(() => null))?.lead || 'claude', nudge: (gid, sid) => call('chat:send', sid, RelayErrors.reaskText((store.groups.find((x) => x.id === gid)?.flows || []).filter((f) => f.from === sid)), [], { queue: true }) });
+});
