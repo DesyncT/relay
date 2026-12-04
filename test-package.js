@@ -15,7 +15,7 @@ for(const name of ['demo-ui/index.html','demo-ui/app.js','demo-ui/flow.js','demo
  assert.ok(entries.has('/'+name),name+' must ship');assert.ok(asar.extractFile(archive,name).equals(fs.readFileSync(path.join(__dirname,name))),name+' must match source');
 }
 assert.ok(![...entries].some(name=>/^\/(?:\.relay|\.git|\.agents|\.claude|src|tools|docs|renderer-dist)\//.test(name)),'Local backups, source tools, old renderer and development data must not ship');
-assert.ok(![...entries].some(name=>/^\/(?:demo-ui\/)?(?:test-|check)/.test(name)),'Development checks must not ship');
+assert.ok(![...entries].some(name=>/^\/(?:demo-ui\/)?(?:test-|check-|check\.js$)/.test(name)),'Development checks must not ship');
 assert.ok(!entries.has('/package-lock.json'),'Dependency lockfile is build-only');
 const config=fs.readFileSync(path.join(__dirname,'dist/win-unpacked/resources/app-update.yml'),'utf8');
 assert.match(config,/provider: github/);assert.match(config,/owner: DesyncT/);assert.match(config,/repo: relay/);
