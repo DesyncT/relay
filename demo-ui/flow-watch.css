@@ -96,6 +96,37 @@
   cursor: pointer;
 }
 .fw-step:hover { border-color: var(--edge-hi); background: var(--hover); color: var(--text); }
+.fw-agent {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-height: 76px;
+  padding: 10px 11px;
+  background: var(--glass-hi);
+  text-align: left;
+}
+.fw-agent-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fw-agent-name { min-width: 0; overflow: hidden; color: var(--text); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fw-agent-state {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.fw-agent-activity { min-width: 0; color: var(--text-2); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.fw-agent[data-state="working"] { border-color: var(--edge-hi); border-left: 2px solid var(--accent); }
+.fw-agent[data-state="working"] .fw-agent-state { border-color: var(--accent); color: var(--accent); }
+.fw-agent[data-state="waiting"] { border-left: 2px solid var(--accent); }
+.fw-agent[data-state="waiting"] .fw-agent-state { border-color: var(--accent); color: var(--accent); }
+.fw-agent[data-state="failed"] { border-left: 2px solid var(--negative); }
+.fw-agent[data-state="failed"] .fw-agent-state { border-color: var(--negative); color: var(--negative); }
+.fw-agent[data-state="paused"] { border-left: 2px solid var(--muted); }
+.fw-agent[data-state="queued"] { border-left: 2px solid var(--muted); }
+.fw-agent[data-state="idle"] .fw-agent-state { color: var(--muted); }
 .fw-step:focus-visible,
 .fw-actions button:focus-visible,
 .fw-head button:focus-visible,

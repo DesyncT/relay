@@ -2723,8 +2723,9 @@ function watchState(G, id) {
   const agents = chats.map(sid => {
     const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
     const queued = !!(panes.get(sid)?.queue?.length || watchDeliveries.get(sid));
-    const state = failure ? 'failed' : waiting ? 'waiting' : store.flow.held || store.flow.paused?.[sid] ? 'paused' : busy ? 'working' : queued ? 'queued' : 'idle';
-    const activity = failure || (waiting ? 'Waiting for your input' : liveStatus.get(sid) || (queued ? 'Queued for delivery' : busy ? 'Working' : 'Ready'));
+    const paused = !!(store.flow.held || store.flow.paused?.[sid]);
+    const state = busy ? 'working' : failure ? 'failed' : waiting ? 'waiting' : paused ? 'paused' : queued ? 'queued' : 'idle';
+    const activity = busy ? liveStatus.get(sid) || 'Working' : failure || (waiting ? 'Waiting for your input' : paused ? 'Paused' : queued ? 'Queued for delivery' : 'Ready');
     return { id: sid, name: nameOf(sid), state, activity };
   });
   const evidence = {
