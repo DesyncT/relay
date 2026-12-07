@@ -1,7 +1,7 @@
 {
   "name": "relay",
   "productName": "Relay",
-  "version": "0.1.98",
+  "version": "0.1.99",
   "description": "A canvas for AI coding agents, reusable skills, and coordinated workflows.",
   "author": "DesyncT",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "start": "electron .",
     "start:new": "node demo-ui/start.js",
     "check": "node usage.js",
+    "test:toolbar": "node demo-ui/check-toolbar.js",
     "test:copy-autoswitch": "node demo-ui/check-copy-autoswitch.js",
     "test:images": "node test-generated-images.js",
     "test": "node srp.js && node test-cowork.js && node test-cowork-fs.js && node test-mobile.js && node test-mcp.js && node test-code-mode.js && node test-mojibake.js && node test-theme-generator.js && node test-chat-export.js && node test-prompt-caching.js && node test-provider-permissions.js && node test-question-controls.js && node test-resume-queue.js && node test-queue-dispatch.js && node test-workflow-modes.js && node spreader.js && node test-spreader-steps.js && node test-quota.js && node test-usage-history.js && node test-account-usage.js && node test-easycode-design.js && node test-cli-installation.js && node test-error-handling-and-alerts.js && node test-auto-switch.js && node demo-ui/test-flow-watch.js && node test-alerts.js",

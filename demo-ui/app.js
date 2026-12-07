@@ -867,7 +867,7 @@ function buildVault(t) {
   }
   const center = () => { const r = c.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2, c, view); };
   const zoomBy = (f) => smooth(() => { zoomView(c, view, f); ap(); saveSoon(); }, c);
-  for (const [k, icn, tip, fn] of [['new', 'plus', 'New bubble', () => newBubble(center())], ['in', 'zin', 'Zoom in', () => zoomBy(1.25)], ['out', 'zout', 'Zoom out', () => zoomBy(0.8)], ['fit', 'fit', 'Fit to content', fitSmooth], ['arrange', 'grid', 'Auto-arrange', arrange]]) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.removeAttribute('title'); rail.append(b); }
+  for (const [k, icn, tip, fn] of [['new', 'plus', 'New bubble', () => newBubble(center())], ['in', 'zin', 'Zoom in', () => zoomBy(1.25)], ['out', 'zout', 'Zoom out', () => zoomBy(0.8)], ['fit', 'fit', 'Fit to content', fitSmooth], ['arrange', 'grid', 'Auto-arrange', arrange]]) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.title = tip; rail.append(b); }
   rail.append(zl);
   // pan (drag empty space), wheel pans, ctrl+wheel zooms: same gestures as the chat canvas
   c.addEventListener('pointerdown', (e) => {
@@ -2184,7 +2184,7 @@ const RAIL = [
   ['undo', 'undo', 'Undo', () => step(false)], ['redo', 'redo', 'Redo', () => step(true)],
   ['fit', 'fit', 'Fit to content', () => smooth(fit)], ['view', 'layout', 'View mode', viewMenu], ['hold', 'pause', 'Hold the factory: queue messages instead of sending', () => mg && setHold(mg, !holdOn())], ['full', 'full', 'Full screen selected item', () => toggleFull()], ['github', 'github', 'Open Relay on GitHub', () => call('github:open').catch(() => {})], ['help', 'help', 'Help', () => { $('#help').hidden = !$('#help').hidden; }],
 ];
-for (const [k, icn, tip, fn] of RAIL) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.removeAttribute('title'); $('#rail').append(b); }
+for (const [k, icn, tip, fn] of RAIL) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.title = tip; $('#rail').append(b); }
 syncHold();
 { const sw = el('div', 'railsw'); sw.setAttribute('role', 'switch'); sw.tabIndex = 0; sw.append(el('span', '', 'Artifacts'), el('i', 'track')); const flip = () => { (store.prefs ||= {}).artifacts = !pref('artifacts'); save(); syncArt(); }; sw.onclick = flip; sw.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }; document.querySelector('#rail').prepend(sw); }
 { const g = $('#rail [data-act="github"]'), off = (why) => { if (!g) return; g.disabled = true; g.dataset.tip = 'Open Relay on GitHub: ' + why; g.setAttribute('aria-label', 'Open Relay on GitHub (unavailable: ' + why + ')'); }; // greyed out with the reason when no link can be found
@@ -2686,8 +2686,17 @@ function watchStart(sid) {
   for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
     const id = artId(c); if (!watchIds(G, id).includes(sid)) continue;
     const run = watchRun(id);
-    if (!run.startedAt || run.completedAt) store.watchRuns[id] = { startedAt: Date.now(), changedAt: Date.now(), errors: {} };
-    else { run.changedAt = Date.now(); delete run.interrupted; delete (run.errors ||= {})[sid]; }
+    if (!run.startedAt || run.completedAt || run.interrupted || run.errors?.[sid]) store.watchRuns[id] = { startedAt: Date.now(), changedAt: Date.now(), errors: {}, receipts: {} };
+    else {
+      // Starting a new turn invalidates this chat's earlier receipt. Other
+      // connected chats may still hold receipts from the current flow.
+      if (run.receipts?.[sid]) {
+        delete run.receipts[sid];
+        const receipts = Object.values(run.receipts);
+        if (receipts.length) run.candidate = FlowWatch.combine(receipts); else delete run.candidate;
+      }
+      run.changedAt = Date.now(); delete run.interrupted; delete (run.errors ||= {})[sid];
+    }
   }
   save();
 }
@@ -2710,14 +2719,24 @@ function watchCandidate(G, o) {
 function watchState(G, id) {
   const ids = watchIds(G, id), run = store.watchRuns[id];
   const chats = ids.filter(k => G.sessionIds.includes(k));
-  return { chats, run, ...FlowWatch.status({ run,
+  const waitingIds = chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending')));
+  const agents = chats.map(sid => {
+    const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
+    const queued = !!(panes.get(sid)?.queue?.length || watchDeliveries.get(sid));
+    const state = failure ? 'failed' : waiting ? 'waiting' : store.flow.held || store.flow.paused?.[sid] ? 'paused' : busy ? 'working' : queued ? 'queued' : 'idle';
+    const activity = failure || (waiting ? 'Waiting for your input' : liveStatus.get(sid) || (queued ? 'Queued for delivery' : busy ? 'Working' : 'Ready'));
+    return { id: sid, name: nameOf(sid), state, activity };
+  });
+  const evidence = {
     busy: chats.filter(k => working.has(k)).map(k => liveStatus.get(k) || nameOf(k)),
-    waiting: chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending'))).map(nameOf),
+    waiting: waitingIds.map(nameOf),
     failures: Object.entries(run?.errors || {}).filter(([k]) => chats.includes(k)).map(([, text]) => text),
     paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
     queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
     settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
-  }) };
+  };
+  const currentActivity = evidence.busy.length ? evidence.busy.join(', ') : evidence.waiting.length ? 'Waiting for your input: ' + evidence.waiting.join(', ') : evidence.failures.length ? 'Needs attention: ' + evidence.failures.join(', ') : evidence.queued ? 'Handing off queued work' : evidence.paused ? 'Flow paused' : evidence.settling ? 'Waiting for handoffs to settle' : 'No active work';
+  return { chats, agents, run, ...FlowWatch.status({ run, ...evidence }), snapshot: FlowWatch.snapshot({ run, chats, agents, currentActivity, ...evidence }) };
 }
 function watchTick() {
   for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
@@ -2737,33 +2756,70 @@ function openFlowWatch(G = mg, output) {
   const choices = G.cards.filter(c => c.type === 'outputs');
   watchOutput = output || (choices[0] && artId(choices[0]));
   const d = watchDialog = el('dialog', 'flow-watch'); d.setAttribute('aria-label', 'Watch flow');
-  const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.onclick = () => d.close();
+  const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.onclick = () => d.close();
   head.append(el('h2', '', 'Watch flow'), close); d.append(head, el('div', 'fw-body')); document.body.append(d);
+  d._watchUI = null;
   d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
+}
+function makeWatchUI(dialog) {
+  const body = dialog.querySelector('.fw-body'), label = el('label', '', 'Flow output'), select = el('select'); label.append(select);
+  const status = el('section', 'fw-status'); status.dataset.state = 'idle'; status.setAttribute('role', 'status');
+  const statusTitle = el('b'), statusDetail = el('p'); status.append(statusTitle, statusDetail);
+  const steps = el('div', 'fw-steps'), empty = el('p');
+  const summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary'));
+  const result = el('section', 'fw-result'), full = el('div', 'ofx'); result.append(el('h3', '', 'Full result'), full);
+  const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
+  copy.type = vault.type = 'button';
+  copy.onclick = () => navigator.clipboard.writeText(dialog._watchText || '').then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
+  vault.onclick = e => saveOutToVault(e, watchGroup, { title: 'Finished flow result', text: dialog._watchText || '' });
+  actions.append(copy, vault); body.replaceChildren(label, status, steps, empty, summary, result, actions);
+  select.dataset.fwKey = 'output'; select.onchange = () => { watchOutput = select.value; paintFlowWatch(); };
+  return dialog._watchUI = { body, select, status, statusTitle, statusDetail, steps, empty, summary, summaryText: summary.querySelector('.fw-summary'), result, full, actions, stepNodes: new Map(), choicesKey: '', resultKey: '', snapshotKey: '' };
 }
 function paintFlowWatch() {
   if (!watchDialog) return;
-  const G = watchGroup, body = watchDialog.querySelector('.fw-body');
-  if (!store.groups.includes(G)) { body.textContent = 'This canvas is no longer available.'; return; }
+  const G = watchGroup, ui = watchDialog._watchUI || makeWatchUI(watchDialog);
+  if (!store.groups.includes(G)) { ui.empty.textContent = 'This canvas is no longer available.'; ui.empty.hidden = false; ui.select.disabled = true; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
   const choices = G.cards.filter(c => c.type === 'outputs');
-  const fingerprint = JSON.stringify([watchOutput, choices.map(c => [c.id, c.name]), watchOutput && ((v) => [v.state, v.detail, v.run?.startedAt, v.run?.completedAt, v.run?.candidate?.at])(watchState(G, watchOutput)), G.sessionIds.map(k => [k, working.has(k), liveStatus.get(k)])]);
-  if (body.dataset.view === fingerprint) return; body.dataset.view = fingerprint; body.replaceChildren();
-  if (!choices.length) { body.append(el('p', '', 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.')); return; }
-  if (!choices.some(c => artId(c) === watchOutput)) watchOutput = artId(choices[0]);
-  const label = el('label', '', 'Flow output'), select = el('select');
-  for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); select.append(opt); } select.value = watchOutput;
-  select.onchange = () => { watchOutput = select.value; paintFlowWatch(); }; label.append(select); body.append(label);
-  const view = watchState(G, watchOutput), status = el('section', 'fw-status'); status.dataset.state = view.state; status.setAttribute('role', 'status');
-  status.append(el('b', '', view.label), el('p', '', view.detail)); body.append(status);
-  const steps = el('div', 'fw-steps');
-  for (const k of view.chats) { const b = el('button', 'fw-step', nameOf(k) + (working.has(k) ? ' \u00b7 working' : ' \u00b7 idle')); b.onclick = () => { watchDialog.close(); openSession(k); }; steps.append(b); } body.append(steps);
-  if (view.state === 'completed' && view.run?.completedAt) {
-    const text = view.run.candidate.text, summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary', FlowWatch.summary(text))); body.append(summary);
-    const result = el('section', 'fw-result'), full = el('div', 'ofx'); md(full, text); result.append(el('h3', '', 'Full result'), full); body.append(result);
-    const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
-    copy.onclick = () => navigator.clipboard.writeText(text).then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
-    vault.onclick = e => saveOutToVault(e, G, { title: 'Finished flow result', text }); actions.append(copy, vault); body.append(actions);
-  } else body.append(el('p', 'fw-summary', 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.'));
+  if (!choices.some(c => artId(c) === watchOutput)) watchOutput = choices[0] ? artId(choices[0]) : null;
+  const choicesKey = JSON.stringify(choices.map(c => [artId(c), c.name]));
+  if (choicesKey !== ui.choicesKey) { ui.choicesKey = choicesKey; ui.select.replaceChildren(); for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); ui.select.append(opt); } }
+  ui.select.disabled = !choices.length; if (ui.select.value !== (watchOutput || '')) ui.select.value = watchOutput || '';
+  if (!choices.length) { ui.empty.textContent = 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.'; ui.empty.hidden = false; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
+  ui.empty.hidden = true;
+  const view = watchState(G, watchOutput);
+  const snapshotKey = JSON.stringify([watchOutput, choicesKey, view.snapshot]);
+  if (ui.snapshotKey === snapshotKey) return;
+  ui.snapshotKey = snapshotKey;
+  ui.status.dataset.state = view.state; ui.statusTitle.textContent = view.label; ui.statusDetail.textContent = view.detail;
+  const wanted = new Set(view.chats);
+  for (const [sid, node] of ui.stepNodes) if (!wanted.has(sid)) { node.remove(); ui.stepNodes.delete(sid); }
+  view.chats.forEach((sid, index) => {
+    let node = ui.stepNodes.get(sid);
+    if (!node) {
+      node = el('button', 'fw-step fw-agent'); node.type = 'button'; node.dataset.fwKey = 'step:' + sid;
+      node.append(el('div', 'fw-agent-heading'), el('div', 'fw-agent-activity'));
+      node.querySelector('.fw-agent-heading').append(el('span', 'fw-agent-name'), el('span', 'fw-agent-state'));
+      node.onclick = () => { watchDialog.close(); openSession(sid); }; ui.stepNodes.set(sid, node);
+    }
+    const agent = view.snapshot.agents.find(item => item.id === sid) || { name: nameOf(sid), state: 'idle', activity: 'Ready' };
+    node.dataset.state = agent.state;
+    const stateLabel = agent.state === 'working' ? 'Working' : agent.state === 'idle' ? 'Ready' : agent.state[0].toUpperCase() + agent.state.slice(1);
+    node.querySelector('.fw-agent-name').textContent = agent.name;
+    node.querySelector('.fw-agent-state').textContent = stateLabel;
+    node.querySelector('.fw-agent-activity').textContent = agent.activity;
+    node.setAttribute('aria-label', `${agent.name}. ${stateLabel}. ${agent.activity}. Open chat.`);
+    if (node.parentNode !== ui.steps || ui.steps.children[index] !== node) ui.steps.append(node);
+  });
+  const complete = view.state === 'completed' && !!view.run?.completedAt && !!view.run?.candidate;
+  ui.summary.hidden = ui.result.hidden = ui.actions.hidden = !complete; ui.empty.hidden = complete;
+  if (!complete) ui.empty.textContent = 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.';
+  if (complete) {
+    const text = String(view.run.candidate.text || ''), key = JSON.stringify([watchOutput, view.run.completedAt, view.run.candidate.at, text]);
+    ui.summaryText.textContent = FlowWatch.summary(text);
+    if (key !== ui.resultKey) { ui.resultKey = key; ui.full.replaceChildren(); md(ui.full, text); }
+    watchDialog._watchText = text;
+  }
 }
-const watchButton = el('button', 'btn', 'Watch flow'); watchButton.id = 'watch-flow'; watchButton.type = 'button'; watchButton.onclick = () => openFlowWatch(); $('#rail').append(watchButton);
+const watchButton = icb('', 'branch', 'Watch flow', () => openFlowWatch()); watchButton.id = 'watch-flow'; watchButton.type = 'button'; watchButton.dataset.tip = 'Watch flow'; $('#rail').append(watchButton);
 setInterval(watchTick, 1000);

@@ -15,6 +15,26 @@ const FlowWatch = (() => {
     if (run?.startedAt) return { state: 'awaiting', label: 'Waiting for final delivery', detail: 'No chat is working, but no final result has reached this output. This flow is not marked finished.' };
     return { state: 'idle', label: 'Not started', detail: 'Start the flow from its main chat. Its final answer will appear here.' };
   }
+  // A serializable view contract: UI updates depend only on evidence, never timer ticks.
+  function snapshot(input) {
+    const view = status(input), run = input.run || {};
+    return {
+      state: view.state, label: view.label, detail: view.detail,
+      startedAt: run.startedAt || 0, completedAt: run.completedAt || 0,
+      candidateAt: run.candidate?.at || 0,
+      candidateText: run.candidate?.text || '',
+      candidateSource: run.candidate?.src || '',
+      currentActivity: String(input.currentActivity || view.detail),
+      chats: [...(input.chats || [])],
+      agents: (input.agents || []).map(agent => ({
+        id: String(agent.id), name: String(agent.name || agent.id),
+        state: String(agent.state || 'idle'), activity: String(agent.activity || '')
+      })),
+      busy: [...(input.busy || [])], waiting: [...(input.waiting || [])],
+      failures: [...(input.failures || [])], queued: !!input.queued,
+      paused: !!input.paused, settling: !!input.settling
+    };
+  }
   function summary(text) {
     const lines = String(text || '').replace(/^@(?:route|manage|input|spawn) .+$/gm, '').split(/\r?\n/);
     const index = lines.findIndex(line => /^#{1,6}\s+summary\b|^summary\s*:/i.test(line));
@@ -27,6 +47,6 @@ const FlowWatch = (() => {
     return { ...latest, src: receipts.map(r => r.src).join(', '), text: '## Summary\n' + receipts.map(r => r.src + ': ' + summary(r.text)).join('\n') + '\n\n## Full results\n\n' + receipts.map(r => '### ' + r.src + '\n\n' + r.text).join('\n\n') };
   }
   const instructions = '\n\nFinal delivery: if you route this answer to an Outputs card, give the complete project result, not just a review verdict or handoff. Include a short Summary, the full Result or deliverable location, Verification with checks actually run, and Remaining limitations. Distinguish tested behavior from untested claims. Do not mark unfinished work complete or route a question to Outputs.';
-  return { members, status, summary, combine, instructions };
+  return { members, status, snapshot, summary, combine, instructions };
 })();
 if (typeof module !== 'undefined') module.exports = FlowWatch;
