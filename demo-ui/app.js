@@ -1233,7 +1233,7 @@ function updateHead(p) {
 }
 // ---------- agent + model pickers (same lists and calls as src/chat/Composer.jsx) ----------
 const PMODES = [['edits', 'Full access'], ['auto', 'Auto'], ['super', 'Super Auto']]; // chat:mode; chat:bypass is a no-op in main.js (full access is permanent)
-const syncMode = (p) => { const m = PMODES.find(([k]) => k === (p.info?.mode || 'edits')) || PMODES[0]; p.mchip.textContent = m[1]; p.mchip.hidden = false; p.mchip.dataset.mode = m[0]; };
+const syncMode = (p) => { const m = PMODES.find(([k]) => k === (p.info?.mode || 'edits')) || PMODES[0]; p.mchip.textContent = m[1]; p.mchip.hidden = false; p.mchip.dataset.mode = m[0]; p.model?.querySelectorAll('button').forEach(b => b.repaint?.()); };
 async function setMode(p, mode) { p.info = { ...(p.info || {}), mode }; syncMode(p); await call('chat:mode', p.sid, mode); }
 const LEADS = [['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'Antigravity']];
 const CHAT_MODELS = {
@@ -2112,7 +2112,7 @@ async function copySel() {
   const chats = G.sessionIds.filter((k) => msel.has(k)), cs = G.cards.filter((c) => msel.has(artId(c)) && (c.type === 'outputs' || c.type === 'pick' || c.type === 'skill' || c.type === 'input' || PANEL[c.type]));
   const keep = new Set([...chats, ...cs.map(artId)]), infos = await Promise.all(chats.map((sid) => call('chat:info', sid)));
   const clip = { relayFlow: 1,
-    chats: chats.map((id, i) => { const n = infos[i] || {}; return { id, title: n.title || sess(id)?.title || 'Chat', bio: n.bio || '', lead: n.lead, chatModels: n.chatModels, chatEffort: n.chatEffort, r: G.layout[id] }; }),
+    chats: chats.map((id, i) => { const n = infos[i] || {}; return { id, title: n.title || sess(id)?.title || 'Chat', bio: n.bio || '', lead: n.lead, chatModels: n.chatModels, chatEffort: n.chatEffort, autoSwitch: !!n.autoSwitch, r: G.layout[id] }; }),
     cards: cs.map((c) => ({ c: c.type === 'input' ? { ...c, requests: [] } : c, id: artId(c), r: G.layout[artId(c)] })),
     frames: (G.frames || []).filter((f) => msel.has('fr:' + f.id)),
     flows: G.flows.filter((f) => keep.has(f.from) && keep.has(f.to)),
@@ -2126,7 +2126,7 @@ async function copySel() {
   catch { toastMsg("Couldn't copy"); }
 }
 let pasting = false;
-async function pasteFlow(text, at) { // copied chats come back as new idle chats with the same name, job, agent, model and effort (no history)
+async function pasteFlow(text, at) { // copied chats come back as new idle chats with the same name, job, agent, model, effort and auto-switch preference (no history or temporary stand-in)
   let clip; try { clip = JSON.parse(text); } catch { return; }
   const G = mg; if (clip?.relayFlow !== 1 || !G || G.auto || pasting) return;
   const rs = [...(clip.chats || []), ...(clip.cards || [])].map((o) => o.r).filter(Boolean).concat(clip.frames || []); if (!rs.length) return;
@@ -2137,6 +2137,7 @@ async function pasteFlow(text, at) { // copied chats come back as new idle chats
     for (const ch of clip.chats || []) {
       const s = await call('sessions:create', G.projectId, String(ch.title || 'Chat').slice(0, 60)); if (!s?.id) continue;
       const patch = { bio: ch.bio || '' }; for (const k of ['lead', 'chatModels', 'chatEffort']) if (ch[k]) patch[k] = ch[k];
+      if (typeof ch.autoSwitch === 'boolean') patch.autoSwitch = ch.autoSwitch;
       await call('sessions:update', s.id, patch); assign(s.id, G); G.layout[s.id] = put(ch.r || { x: 0, y: 0, w: 520, h: 480 }); ids[ch.id] = s.id;
     }
     for (const { c, id, r } of clip.cards || []) { const n = { ...c, id: uid() }, k = artId(n); G.cards.push(n); G.layout[k] = put(r || { x: 0, y: 0, w: 340, h: 380 }); ids[id] = k; }
