@@ -1,6 +1,7 @@
 // Provider limit detection + reset-time parsing. Pure (no Electron) so it can be tested with node.
 // Matched case-insensitively against an error message (exit code text + stderr + stream error events).
 const LIMIT_PATTERNS = [
+  /^\s*resets?\s+(?:at\s+)?(?:\d{1,2}:[0-5]\d(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))\b/i, // Claude may return only the reset notice.
   /usage[_ ]limit/, /rate[_ ]?limit/, /limit reached/, /hit your .{0,30}limit/, /quota/, /\b429\b/, /too many requests/,
   /overloaded/, /\b529\b/, /credit balance/, /insufficient[_ ]funds/, /insufficient[_ ]credits?/, /out of credits/, /no credits/, /credits? (?:exhausted|depleted)/, /\b402\b/, /resource[_ ]exhausted/,
   /authentication[_ ]error/, /invalid api key/, /run \/login/, /not logged in/, /(token|session|login|credentials?) (has |have )?(expired|is invalid)/, /\b401\b/, /unauthorized/,

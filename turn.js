@@ -1,3 +1,4 @@
+const RESET_NOTICE = /^\s*resets?\s+(?:at\s+)?(?:\d{1,2}:[0-5]\d(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))\b/i;
 // Turn control for the agent conversation. Pure, so it can be tested without Electron.
 // An agent may end a message with one tag: [pass @claude] [pass @codex] [ask-user] [done].
 // Models often append it inline ("...start building? [ask-user]"), so the tag only has to be last, not on its own line.
@@ -162,7 +163,7 @@ function cleanErrorMessage(errText, provider = 'agent') {
   }
 
   // 5. Rate / usage limits check
-  const isRateLimit = /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|\b429\b|\b529\b|overloaded|resource[_ ]exhausted/i.test(text) ||
+  const isRateLimit = RESET_NOTICE.test(text) || /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|\b429\b|\b529\b|overloaded|resource[_ ]exhausted/i.test(text) ||
                       /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits/i.test(String(errText));
   if (isRateLimit) {
     const limitSentenceMatch = /(?:You['’]ve hit your (?:usage |session )?limit[^\n\r"]*|resets? (?:at )?\d+[^\n\r"]*|try again at[^\n\r"]*|Rate limit reached[^\n\r"]*|Exceeded your current quota[^\n\r"]*|credit balance is too low[^\n\r"]*)/i.exec(text);
@@ -226,7 +227,7 @@ function formatFailureInfo(errText, provider = 'claude') {
     title = 'Install the CLI';
     badge = 'amber';
     action = 'install';
-  } else if (/session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
+  } else if (RESET_NOTICE.test(lower) || /session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
     title = /usage|credit|quota/i.test(lower) ? 'Usage limit reached' : 'Session limit reached';
     badge = 'amber';
     action = 'switch';

@@ -1455,3 +1455,10 @@ app.whenReady().then(() => {
   tray.on('click', showApp);
   trayMenu(); setInterval(trayMenu, 30000);
 });
+
+// A flow receipt is separate from individual chat-turn notifications.
+ipcMain.handle('notify:flow', (_event, data) => {
+  if (!data || typeof data.sid !== 'string' || typeof data.text !== 'string' || !sessOf(data.sid)) return false;
+  alerts.notify('complete', { sid: data.sid, from: 'Finished flow', text: data.text.slice(0, 800) });
+  return true;
+});

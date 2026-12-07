@@ -11,7 +11,7 @@ for(const name of ['backgrounds.js','notifications.js','account-usage.js','usage
  assert.ok(entries.has('/'+name),name+' must ship');assert.ok(asar.extractFile(archive,name).equals(fs.readFileSync(path.join(__dirname,name))),name+' must match source');
 }
 assert.ok(!entries.has('/test-background.webm'),'Test media must not ship');
-for(const name of ['demo-ui/index.html','demo-ui/app.js','demo-ui/flow.js','demo-ui/management.js','demo-ui/discord-settings.js','demo-ui/visual-prefs.js','prompt-context.js','normal-code.js','updater.js']) {
+for(const name of ['demo-ui/index.html','demo-ui/app.js','demo-ui/flow-watch.js','demo-ui/flow-watch.css','demo-ui/flow.js','demo-ui/management.js','demo-ui/discord-settings.js','demo-ui/visual-prefs.js','prompt-context.js','normal-code.js','updater.js']) {
  assert.ok(entries.has('/'+name),name+' must ship');assert.ok(asar.extractFile(archive,name).equals(fs.readFileSync(path.join(__dirname,name))),name+' must match source');
 }
 assert.ok(![...entries].some(name=>/^\/(?:\.relay|\.git|\.agents|\.claude|src|tools|docs|renderer-dist)\//.test(name)),'Local backups, source tools, old renderer and development data must not ship');

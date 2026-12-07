@@ -4,7 +4,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 let call = async (ch, ...a) => {
   if (ch === 'chat:send') {
     try {
-      const relayContext = inputInstructions(a[0]) + skillInstructions(a[0]) + chatStatus(a[0]) + Flow.instructions(store.groups.flatMap(g => g.flows), a[0]);
+      const relayContext = inputInstructions(a[0]) + skillInstructions(a[0]) + chatStatus(a[0]) + Flow.instructions(store.groups.flatMap(g => g.flows), a[0]) + (store.groups.some(g => g.flows.some(f => f.from === a[0] && !f.off && f.to.startsWith('o:'))) ? FlowWatch.instructions : '');
       const s=sess(a[0]); if (!s) throw Error('Requesting chat is missing');
       a[3]={...(a[3]||{}),relayCanvas:canvasInventory(s.projectId),relayContext};
     }
@@ -1769,7 +1769,7 @@ function flowDrag(e, from, side = 'r') {
 }
 async function onTurnDone(sid) { relayEmit('turn-done', { sid }); // (chat-done below carries the message) // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
   const G0 = store.groups.find((g) => g.ownerLinks.some((l) => l[1] === sid)), up = G0?.ownerLinks.find((l) => l[1] === sid)?.[0], stopped = userStop.delete(sid);
-  if (stopped) { if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
+  if (stopped) { watchStop(sid); if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
   const hasFlow = store.groups.some((g) => g.flows.some((f) => f.from === sid));
   const hist = (await call('chat:history', sid)) || [], m = hist.at(-1);
   if (!m || m.from === 'user' || m.from === 'system' || m.progress || m.at < (wstart.get(sid) || 0) - 2000) { if (up && !hasFlow) { awaiting.delete(sid); reportFlush(G0, up); } return; } // last message must be this turn's agent answer
@@ -1809,7 +1809,7 @@ function deliver(sid, o) { // send one routed message to a chat; a failed send p
       const message = 'Arrow delivery failed. Check the target chat, then send a new message to continue.';
       (store.flow.paused ||= {})[sid] = message; flowPause(sid, message); save();
     }
-  });
+  }).finally(() => watchDelivery(o.to, -1));
 }
 function setHold(G, on) {
   if (on) Flow.hold(store.flow);
@@ -1819,13 +1819,14 @@ function setHold(G, on) {
 function syncHold() { const b = document.querySelector('#rail [data-act="hold"]'); if (!b) return; const on = holdOn(), n = heldCount(), tip = on ? `Resume the factory${n ? ` and send ${n} queued message${n > 1 ? 's' : ''}` : ''}` : 'Hold the factory: queue messages instead of sending'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.dataset.tip = tip; b.setAttribute('aria-label', tip); b.replaceChildren(ic(on ? 'play' : 'pause')); if (on && n) b.append(el('span', 'hn', String(n))); }
 const arrowName = (f) => `${nameOf(f.from)} → ${nameOf(f.to)}`;
 function dispatch(G, sid, o) { // deliver one routed message; returns true when the 12-step limit stopped it
-  if (o.to.startsWith('o:')) outAdd(o.to, nameOf(o.src), o.text);
+  if (o.to.startsWith('o:')) watchCandidate(G, o);
   else if (o.to.startsWith('pk:')) pickAdd(o.to, nameOf(o.src), o.text);
   else if (sess(o.to)) {
     const own = G.flows.find(f => f.from === sid && f.to === o.to)?.max; // an arrow's own cap replaces the general 12-step limit
     if (!own && (routeHops.get(sid) || 0) >= 12) return true;
     const hops = (routeHops.get(sid) || 0) + 1;
     routeHops.set(o.to, hops); (store.flow.hops ||= {})[o.to] = hops;
+    watchDelivery(o.to, 1);
     if (o.delay > 0) setTimeout(() => deliver(sid, o), o.delay * 1000); // a pending delay is lost on reload
     else deliver(sid, o);
   }
@@ -1916,6 +1917,7 @@ function outAdd(cid, src, text) {
   save(); cards.get(cid)?.render?.();
 }
 function fillOutputs(c, body) {
+  const watch = el('button', 'btn', 'Watch this flow'); watch.type = 'button'; watch.onclick = () => openFlowWatch(c.G, c.id); body.append(watch);
   const id = c.id, bar = el('div', 'ofil'), list = el('div', 'orows'), fin = el('div', 'ofin'), bAll = el('button', 'seg', 'All'), bKept = el('button', 'seg', 'Kept'), cnt = el('small'); let filter = 'all';
   body.classList.add('out'); bar.append(bAll, bKept, el('span', 'sp'), cnt); body.append(fin, bar, list);
   c.render = () => {
@@ -2616,12 +2618,13 @@ function palOpen() {
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
+bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
 bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
   for (const sid of next) if (!working.has(sid)) { liveStatus.delete(sid); const p = panes.get(sid); if (p) p.workStart = Date.now(); }
   for (const sid of next) if (!working.has(sid)) wstart.set(sid, Date.now());
+  for (const sid of next) if (!working.has(sid)) watchStart(sid);
   const done = [...working].filter((s) => !next.has(s)); working = next;
   for (const p of panes.values()) syncWork(p);
   drawLinks(); window.RelayDiscord?.notify();
@@ -2661,3 +2664,105 @@ addEventListener('DOMContentLoaded', () => {
     boss: () => (mg?.sessionIds.includes(store.boss) ? store.boss : null), projectId: () => mg?.projectId, inGroup: (gid, sid) => !!store.groups.find((x) => x.id === gid)?.sessionIds.includes(sid), providers: () => ['claude', 'codex'],
     provider: async (sid) => (await call('chat:info', sid).catch(() => null))?.lead || 'claude', nudge: (gid, sid) => call('chat:send', sid, RelayErrors.reaskText((store.groups.find((x) => x.id === gid)?.flows || []).filter((f) => f.from === sid)), [], { queue: true }) });
 });
+
+
+// One place to follow a connected flow; final candidates are published only after work settles.
+store.watchRuns ||= {};
+for (const run of Object.values(store.watchRuns)) if (run.startedAt && !run.completedAt) run.interrupted = true;
+const watchDeliveries = new Map();
+let watchDialog = null, watchOutput = null, watchGroup = null;
+const watchRun = id => (store.watchRuns[id] ||= {});
+const watchIds = (G, id) => FlowWatch.members(G.flows, id);
+function watchDelivery(sid, delta) {
+  watchDeliveries.set(sid, Math.max(0, (watchDeliveries.get(sid) || 0) + delta));
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) watchRun(artId(c)).changedAt = Date.now();
+}
+function watchStop(sid) {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) (watchRun(artId(c)).errors ||= {})[sid] = nameOf(sid) + ': stopped by you. Restart this step to continue.';
+  save();
+}
+function watchStart(sid) {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (!watchIds(G, id).includes(sid)) continue;
+    const run = watchRun(id);
+    if (!run.startedAt || run.completedAt) store.watchRuns[id] = { startedAt: Date.now(), changedAt: Date.now(), errors: {} };
+    else { run.changedAt = Date.now(); delete run.interrupted; delete (run.errors ||= {})[sid]; }
+  }
+  save();
+}
+function watchMessage(m) {
+  if (m.from === 'user') watchStart(m.sessionId);
+  if (m.from !== 'system' || !m.failure) return;
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (watchIds(G, id).includes(m.sessionId)) { const r = watchRun(id); (r.errors ||= {})[m.sessionId] = m.text; r.changedAt = Date.now(); }
+  }
+  save();
+}
+function watchCandidate(G, o) {
+  let run = watchRun(o.to);
+  if (run.completedAt) run = store.watchRuns[o.to] = { startedAt: Date.now(), errors: {} };
+  run.startedAt ||= Date.now(); run.changedAt = Date.now();
+  (run.receipts ||= {})[o.src] = { src: nameOf(o.src), sid: o.src, text: String(o.text), at: Date.now() };
+  run.candidate = FlowWatch.combine(Object.values(run.receipts));
+  delete run.completedAt; save();
+}
+function watchState(G, id) {
+  const ids = watchIds(G, id), run = store.watchRuns[id];
+  const chats = ids.filter(k => G.sessionIds.includes(k));
+  return { chats, run, ...FlowWatch.status({ run,
+    busy: chats.filter(k => working.has(k)).map(k => liveStatus.get(k) || nameOf(k)),
+    waiting: chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending'))).map(nameOf),
+    failures: Object.entries(run?.errors || {}).filter(([k]) => chats.includes(k)).map(([, text]) => text),
+    paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
+    queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
+    settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
+  }) };
+}
+function watchTick() {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (!store.watchRuns[id] || store.watchRuns[id].completedAt) continue;
+    const view = watchState(G, id), run = view.run;
+    if (view.state === 'completed' && !run.completedAt) {
+      run.completedAt = Date.now(); outAdd(id, run.candidate.src, run.candidate.text);
+      store.outRows[id][0].flowFinal = true; store.outRows[id][0].summary = FlowWatch.summary(run.candidate.text); save();
+      relayEmit('flow-finished', { gid: G.id, output: id, at: run.completedAt }); call('notify:flow', { sid: run.candidate.sid, text: FlowWatch.summary(run.candidate.text) }).catch(() => {});
+    }
+  }
+  paintFlowWatch();
+}
+function openFlowWatch(G = mg, output) {
+  if (!G) return;
+  watchDialog?.close(); watchGroup = G;
+  const choices = G.cards.filter(c => c.type === 'outputs');
+  watchOutput = output || (choices[0] && artId(choices[0]));
+  const d = watchDialog = el('dialog', 'flow-watch'); d.setAttribute('aria-label', 'Watch flow');
+  const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.onclick = () => d.close();
+  head.append(el('h2', '', 'Watch flow'), close); d.append(head, el('div', 'fw-body')); document.body.append(d);
+  d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
+}
+function paintFlowWatch() {
+  if (!watchDialog) return;
+  const G = watchGroup, body = watchDialog.querySelector('.fw-body');
+  if (!store.groups.includes(G)) { body.textContent = 'This canvas is no longer available.'; return; }
+  const choices = G.cards.filter(c => c.type === 'outputs');
+  const fingerprint = JSON.stringify([watchOutput, choices.map(c => [c.id, c.name]), watchOutput && ((v) => [v.state, v.detail, v.run?.startedAt, v.run?.completedAt, v.run?.candidate?.at])(watchState(G, watchOutput)), G.sessionIds.map(k => [k, working.has(k), liveStatus.get(k)])]);
+  if (body.dataset.view === fingerprint) return; body.dataset.view = fingerprint; body.replaceChildren();
+  if (!choices.length) { body.append(el('p', '', 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.')); return; }
+  if (!choices.some(c => artId(c) === watchOutput)) watchOutput = artId(choices[0]);
+  const label = el('label', '', 'Flow output'), select = el('select');
+  for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); select.append(opt); } select.value = watchOutput;
+  select.onchange = () => { watchOutput = select.value; paintFlowWatch(); }; label.append(select); body.append(label);
+  const view = watchState(G, watchOutput), status = el('section', 'fw-status'); status.dataset.state = view.state; status.setAttribute('role', 'status');
+  status.append(el('b', '', view.label), el('p', '', view.detail)); body.append(status);
+  const steps = el('div', 'fw-steps');
+  for (const k of view.chats) { const b = el('button', 'fw-step', nameOf(k) + (working.has(k) ? ' \u00b7 working' : ' \u00b7 idle')); b.onclick = () => { watchDialog.close(); openSession(k); }; steps.append(b); } body.append(steps);
+  if (view.state === 'completed' && view.run?.completedAt) {
+    const text = view.run.candidate.text, summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary', FlowWatch.summary(text))); body.append(summary);
+    const result = el('section', 'fw-result'), full = el('div', 'ofx'); md(full, text); result.append(el('h3', '', 'Full result'), full); body.append(result);
+    const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
+    copy.onclick = () => navigator.clipboard.writeText(text).then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
+    vault.onclick = e => saveOutToVault(e, G, { title: 'Finished flow result', text }); actions.append(copy, vault); body.append(actions);
+  } else body.append(el('p', 'fw-summary', 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.'));
+}
+const watchButton = el('button', 'btn', 'Watch flow'); watchButton.id = 'watch-flow'; watchButton.type = 'button'; watchButton.onclick = () => openFlowWatch(); $('#rail').append(watchButton);
+setInterval(watchTick, 1000);

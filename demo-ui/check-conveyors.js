@@ -36,10 +36,12 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
   assert.strictEqual(await ev('deliveries.length'), 2);
   assert(await ev("panes.get(ids[0]).log.textContent.includes('Paused after 12')"));
   assert(await ev('addFlow(mg,ids[2],ids[0])'), 'Return arrow allowed');
-  await ev("routeHops.clear();deliveries=[];mg.flows=[{id:'review',from:ids[0],to:ids[1]},{id:'fail',from:ids[1],to:ids[2],condition:'Failed'},{id:'pass',from:ids[1],to:'o:test',condition:'Passed'},{id:'retry',from:ids[2],to:ids[0]}];store.flow={fwd:{},pend:{}};route(mg,ids[0],200,'Start');route(mg,ids[1],201,'Needs fixes.\\n@route fail');route(mg,ids[2],202,'Fixed');route(mg,ids[0],203,'Review again');route(mg,ids[1],204,'Approved.\\n@route pass');route(mg,ids[1],204,'Approved.\\n@route pass')");
+  await ev("mg.cards.push({id:'test',type:'outputs'});routeHops.clear();deliveries=[];mg.flows=[{id:'review',from:ids[0],to:ids[1]},{id:'fail',from:ids[1],to:ids[2],condition:'Failed'},{id:'pass',from:ids[1],to:'o:test',condition:'Passed'},{id:'retry',from:ids[2],to:ids[0]}];store.flow={fwd:{},pend:{}};route(mg,ids[0],200,'Start');route(mg,ids[1],201,'Needs fixes.\\n@route fail');route(mg,ids[2],202,'Fixed');route(mg,ids[0],203,'Review again');route(mg,ids[1],204,'Approved.\\n@route pass');route(mg,ids[1],204,'Approved.\\n@route pass')");
   assert.deepStrictEqual(await ev('deliveries.map(x=>x[0])'), await ev('[ids[1],ids[2],ids[0],ids[1]]'));
+  await until("(store.outRows['o:test']||[]).length===1");
   assert.strictEqual(await ev("store.outRows['o:test'].length"),1,'output delivered once');
   await ev("routeHops.set(ids[1],12);route(mg,ids[1],205,'Approved.\\n@route pass')");
+  await until("(store.outRows['o:test']||[]).length===2");
   assert.strictEqual(await ev("store.outRows['o:test'].length"),2,'terminal output remains available at the hop limit');
   await ev("window.savedCall=call;call=(ch,...a)=>ch==='chat:send'?Promise.resolve(null):savedCall(ch,...a);routeHops.clear();route(mg,ids[0],206,'Delivery failure')");
   await until('!!store.flow.paused?.[ids[0]]');

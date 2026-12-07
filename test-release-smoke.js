@@ -1,8 +1,8 @@
 // Missing-data Input card: focused Electron integration check. node demo-ui/check-inputs.js
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const root = __dirname, data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-release-smoke-')), project = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-release-smoke-project-'));
-const port = 9561, shot = process.env.RELAY_INPUT_SHOT || path.join(data, 'inputs.png');
-const app = spawn(path.join(root,'dist','win-unpacked','Relay.exe'), [ `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], { stdio: 'ignore', env: { ...process.env, RELAY_UI: '', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
+const port = 9585, shot = process.env.RELAY_INPUT_SHOT || path.join(data, 'inputs.png');
+const app = spawn(path.join(root,'dist','win-unpacked','Relay.exe'), [ `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], { stdio: 'ignore', windowsHide:true, env: { ...process.env, RELAY_UI: '', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, seq = 0; const pending = new Map();
 function cdp(method, params = {}) { return new Promise((resolve, reject) => { const id = ++seq, t = setTimeout(() => { pending.delete(id); reject(new Error('Timeout: ' + method)); }, 15000); pending.set(id, [r => { clearTimeout(t); resolve(r); }, e => { clearTimeout(t); reject(e); }]); ws.send(JSON.stringify({ id, method, params })); }); }
@@ -22,12 +22,13 @@ const key = (k, code) => cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key
   await until('panes.size===2');
 
 
-  const state=await ev("call('update:get')");assert.strictEqual(state.packaged,true,'real packaged app');assert.strictEqual(state.current,'0.1.95');
+  const state=await ev("call('update:get')");assert.strictEqual(state.packaged,true,'real packaged app');assert.strictEqual(state.current,require('./package.json').version);
+  assert(await ev("!!document.querySelector('#watch-flow')"),'Watch flow ships');
   assert(await ev("location.pathname.replaceAll('\\\\','/').includes('app.asar/demo-ui/index.html')"),'canvas is the packaged default');
   await ev("addInput(mg,40,560);addSkill(mg,500,560)");assert(await ev("mg.cards.some(c=>c.type==='input')&&mg.cards.some(c=>c.type==='skill')"),'new components ship');
   await ev("document.querySelector('#gear').click()");await until("!!document.querySelector('#update-card button')");assert.strictEqual(await ev("document.querySelector('#update-card button').disabled"),false,'installed app can check updates');
   await ev("call('update:check')");await until("call('update:get').then(s=>['none','error','ready'].includes(s.state))");
   const checked=await ev("call('update:get')");assert.notStrictEqual(checked.state,'error',checked.error);assert.strictEqual(checked.state,'none','new candidate does not downgrade to published 0.1.94');
   const png=await cdp('Page.captureScreenshot');fs.writeFileSync(path.join(data,'packaged-settings.png'),Buffer.from(png.data,'base64'));
-  console.log('ok packaged smoke: isolated profile, actual app.asar canvas, 0.1.95, Input/Skill cards, update UI, real GitHub feed, no downgrade');app.kill();process.exit(0);
+  console.log('Packaged smoke passed: real canvas archive, Watch flow, version, Input/Skill cards and update feed');app.kill();process.exit(0);
 })().catch(e=>{console.error(e);app.kill();process.exit(1)});

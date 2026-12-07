@@ -29,6 +29,7 @@ const seatSource=source.slice(source.indexOf('async function seatRun('),source.i
   let current={messages:[{from:'user',text:'Fix it'}],cli:{codex:'old-requirements-session'}};
   const calls=[];
   const context={
+    FILL:{claude:'codex',codex:'claude'},
     supercodeOn:()=>false, easyModeOn:()=>false,settings:{codexArgs:''},routeFor:()=>({extra:[],meta:{}}),
     argsFor:()=>[],resolved:()=>({}),models:{resolve:()=>null},sessOf:()=>current,
     store:{updateSession:(_sid,patch)=>{current={...current,...patch};}},ctxFor:()=>({}),
