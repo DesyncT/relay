@@ -53,6 +53,7 @@
       "prices.json",
       "LICENSE",
       "assets/**/*",
+      "renderer-dist/**/*",
       "demo-ui/**/*.js",
       "demo-ui/**/*.html",
       "demo-ui/**/*.css",

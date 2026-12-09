@@ -474,10 +474,11 @@ const alerts=createAlerts({
   windows:()=>BrowserWindow.getAllWindows(),Notification,
   badges:{question:questionBadge,complete:nativeImage.createFromPath(path.join(__dirname,'assets','complete-badge.png'))},
   icon:path.join(__dirname,'assets','relay.ico'),
+  prefs:()=>settings.sounds||{},
   playSound(kind) {
     if(process.platform!=='win32')return shell.beep();
     // .NET cannot read inside Electron's ASAR archive; stage the tiny WAV locally.
-    const name=kind==='question'?'question.wav':kind==='failure'?'failure.wav':'complete.wav';
+    const name=kind==='question'?'question.wav':kind==='failure'?'failure.wav':kind==='flow'?'flow.wav':'step.wav';
     const soundDir=path.join(DATA,'sounds');fs.mkdirSync(soundDir,{recursive:true});
     const soundPath=path.join(soundDir,name);fs.copyFileSync(path.join(__dirname,'assets',name),soundPath);
     const wav=soundPath.replace(/'/g,"''");
@@ -1224,8 +1225,8 @@ ipcMain.handle('chat:queue-interrupt-send', (_e, sid, id) => {
   return true;
 });
 ipcMain.handle('notify:test', (_e,kind) => {
-  if(!['question','complete','failure'].includes(kind))throw new Error('Unknown alert');
-  alerts.notify(kind,{from:'Relay',text:kind==='question'?'This is the input-request tone.':kind==='failure'?'This is the failure tone.':'This is the completion tone.'});
+  if(!['question','complete','step','flow','failure'].includes(kind))throw new Error('Unknown alert');
+  alerts.notify(kind,{from:'Relay',text:kind==='question'?'This is the input-request tone.':kind==='failure'?'This is the failure tone.':kind==='flow'?'This is the whole-flow-finished tone.':'This is the step-finished tone.'});
 });
 ipcMain.handle('notify:clearQuestion', () => {
   clearQuestionAlert();
@@ -1459,6 +1460,6 @@ app.whenReady().then(() => {
 // A flow receipt is separate from individual chat-turn notifications.
 ipcMain.handle('notify:flow', (_event, data) => {
   if (!data || typeof data.sid !== 'string' || typeof data.text !== 'string' || !sessOf(data.sid)) return false;
-  alerts.notify('complete', { sid: data.sid, from: 'Finished flow', text: data.text.slice(0, 800) });
+  alerts.notify('flow', { sid: data.sid, from: 'Finished flow', text: data.text.slice(0, 800) });
   return true;
 });

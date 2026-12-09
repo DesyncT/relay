@@ -4,12 +4,13 @@ const RelayFactory = (() => {
   const AGENTS = ['claude', 'codex', 'antigravity'], EFFORTS = ['low', 'medium', 'high'];
   const TEMPLATES = [['full', 'Full factory'], ['dev2rev', 'Dev + 2 reviewers'], ['pbr', 'Plan → build → review']];
   const REVIEW = 'Review the current implementation independently. Verify requirements, correctness, edge cases, regressions and meaningful test evidence. On failure, list concrete defects with locations, reproduction and required fixes. Pass only with evidence.';
+  const RESEARCH = 'Research first: before you decide, look at how comparable professional apps solve this, only cite sources you actually opened, and compare them in a short table.'; // also added to the designer's saved instructions
   const J = {
     boss: 'You are the boss. Split the request into work for the developers, send it on, and report when the reviewers have approved. Do not implement it yourself.',
     dev: 'You are a senior developer. Inspect the project, preserve user work, implement the request with the smallest coherent change, and run meaningful checks. Fix every actionable reviewer defect and resubmit.',
     r1: 'You are the first senior code reviewer. ' + REVIEW + ' A pass goes to the second reviewer; a failure returns actionable feedback to the developers.',
     r2: 'You are the second independent senior reviewer. ' + REVIEW + ' Review only after the first reviewer passed this revision. A pass publishes the finished result; a failure returns to the developers.',
-    plan: 'You are the planner. Read the project and write a short, ordered implementation plan with the files to touch and the checks to run. Do not implement it.',
+    plan: 'You are the planner. ' + RESEARCH + ' Read the project and write a short, ordered implementation plan with the files to touch and the checks to run. Do not implement it.',
     rev: 'You are the senior reviewer. ' + REVIEW + ' A pass publishes the finished result; a failure returns actionable feedback to the builders.',
   };
   // standalone role: add it from the palette or drag the chip; the error handler (errors.js) sends failures to this chat
@@ -96,6 +97,6 @@ const RelayFactory = (() => {
     cv.addEventListener('drop', (e) => { const t = e.dataTransfer?.getData('application/x-relay-role'); if (!t || !host.ready()) return; e.preventDefault(); let r; try { r = JSON.parse(t); } catch { return; } host.pasteFlow(JSON.stringify(roleClip(r)), host.toWorld(e.clientX, e.clientY)); });
   }
   const addErrorHandler = async () => { if (!host?.ready()) return; const r = await host.pasteFlow(JSON.stringify(roleClip(ERROR_ROLE)), host.center()), sid = r?.ids?.['f-role']; if (sid) host.setErrorHandler?.(sid); return sid; }; // host marks it as G.errorHandler
-  return { ERROR_ROLE, addErrorHandler, TEMPLATES, roles, edges, build, roleClip, fromClip, clampN, init, open };
+  return { RESEARCH, ERROR_ROLE, addErrorHandler, TEMPLATES, roles, edges, build, roleClip, fromClip, clampN, init, open };
 })();
 if (typeof module !== 'undefined') module.exports = RelayFactory;

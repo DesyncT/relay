@@ -93,19 +93,34 @@ const grp = (id) => store.groups.find((g) => g.id === id);
 // ---------- text: small markdown renderer, DOM nodes only (message text never reaches innerHTML) ----------
 const INL = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>()]+)/g;
 function mdLink(p, href, label) { const a = el('a', '', label); a.href = href; a.title = href; a.onclick = (e) => { e.preventDefault(); window.open(href); }; p.append(a); } // main.js setWindowOpenHandler opens http(s) externally
+// File-path chips (agent messages only, never inside fenced code): mdSid is set while an agent message renders.
+let mdSid = null;
+const PATHRE = /(?:[A-Za-z]:[\\/][^\s<>"'`|*?]+|(?:\.{1,2}[\\/]|~[\\/])?[\w.@-]+(?:[\\/][\w.@-]+)*[\\/][\w.@-]+\.[A-Za-z0-9]{1,8})(?::\d+(?::\d+)?)?/g, PATHWHOLE = new RegExp('^(?:' + PATHRE.source + ')$');
+function pathChip(p, raw) {
+  const path = raw.replace(/:\d+(?::\d+)?$/, ''), chip = el('span', 'pchip'), sid = mdSid;
+  chip.append(el('code', '', raw));
+  for (const [label, fn] of [['Open', () => call('panel:file:open', sid, path).then((r) => r !== true && call('art:open', sid, path))], ['Show in folder', () => call('panel:file:reveal', sid, path)], ['Copy', () => navigator.clipboard?.writeText(path)]]) { const b = el('button', 'pchip-b', label); b.type = 'button'; b.onclick = (e) => { e.preventDefault(); fn(); if (label === 'Copy') { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1200); } }; chip.append(b); }
+  p.append(chip);
+}
+function pathText(p, s) { // plain text with any file paths turned into chips
+  if (!mdSid) return p.append(s);
+  let last = 0, m; const re = new RegExp(PATHRE);
+  while ((m = re.exec(s))) { const t = m[0].replace(/[.,;:!?)\]]+$/, ''); if (m.index > 0 && /[\w/]/.test(s[m.index - 1])) continue; if (m.index > last) p.append(s.slice(last, m.index)); pathChip(p, t); last = m.index + t.length; re.lastIndex = last; }
+  if (last < s.length) p.append(s.slice(last));
+}
 function inl(p, s) {
   let last = 0, m; const re = new RegExp(INL); // own lastIndex: inl recurses
   while ((m = re.exec(s))) {
-    if (m.index > last) p.append(s.slice(last, m.index));
+    if (m.index > last) pathText(p, s.slice(last, m.index));
     const t = m[0];
-    if (m[1]) p.append(el('code', '', t.slice(1, -1)));
+    if (m[1]) { const c = t.slice(1, -1); if (mdSid && PATHWHOLE.test(c)) pathChip(p, c); else p.append(el('code', '', c)); }
     else if (m[2]) inl(p.appendChild(el('b')), t.slice(2, -2));
     else if (m[3]) { const k = t.indexOf(']('); mdLink(p, t.slice(k + 2, -1), t.slice(1, k)); }
     else if (m[4]) inl(p.appendChild(el('i')), t.slice(1, -1));
     else { const u = t.replace(/[.,;:!?]+$/, ''); mdLink(p, u, u); p.append(t.slice(u.length)); }
     last = re.lastIndex;
   }
-  if (last < s.length) p.append(s.slice(last));
+  if (last < s.length) pathText(p, s.slice(last));
   return p;
 }
 const copyBtn = (get) => { const b = el('button', 'cb-copy', 'Copy'); b.onclick = () => navigator.clipboard?.writeText(get()).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1200); }); return b; };
@@ -139,7 +154,8 @@ function md(parent, text) {
         if (!x) { if (!/^\s+\S/.test(L[i]) || startsBlock(L[i])) break; const li = st.at(-1)?.[1].lastChild; li.append(' ' + L[i].trim()); continue; } // wrapped continuation line
         const ind = x[1].replace(/\t/g, '    ').length, ord = /\d/.test(x[2]);
         while (st.length > 1 && ind < st.at(-1)[0]) st.pop();
-        if (!st.length || ind > st.at(-1)[0]) { const ul = el(ord ? 'ol' : 'ul'); if (st.length) st.at(-1)[1].lastChild.append(ul); else parent.append(ul); st.push([ind, ul]); }
+        if (!st.length || ind > st.at(-1)[0]) { const ul = el(ord ? 'ol' : 'ul'); if (ord && parseInt(x[2], 10) > 1) ul.start = parseInt(x[2], 10); // numbered lists keep counting after a paragraph or code block
+        if (st.length) st.at(-1)[1].lastChild.append(ul); else parent.append(ul); st.push([ind, ul]); }
         st.at(-1)[1].append(inl(el('li'), x[3]));
       }
       continue;
@@ -268,7 +284,7 @@ function managementFrom(sid, m) {
           const ids={...created};
           for(const o of plan.outputs){const id=uid();ids[o.name]='o:'+id;G.cards.push({id,type:'outputs',name:o.name});G.layout[ids[o.name]]=slotNext(G,G.layout[sid]||{x:24,y:24,w:340,h:380});}
           const next=G.flows.slice();
-          for(const f of plan.conveyors){const flow={...f,id:f.id||uid(),from:ids[f.from]||f.from,to:ids[f.to]||f.to};if(f.gate&&!f.id)flow.gate={...f.gate,factory:key};const i=next.findIndex(x=>x.id===flow.id);if(i<0)next.push(flow);else next[i]=flow;}
+          for(const f of plan.conveyors){const flow={...f,id:f.id||Flow.stableId(ids[f.from]||f.from,ids[f.to]||f.to),from:ids[f.from]||f.from,to:ids[f.to]||f.to};if(f.gate&&!f.id)flow.gate={...f.gate,factory:key};const i=next.findIndex(x=>x.id===flow.id);if(i<0)next.push(flow);else next[i]=flow;}
           G.flows=next;store.flow.pend={};persist();if(mg===G)reconcile();renderSide();drawLinks();
         }
       });
@@ -311,7 +327,24 @@ function newGroup(pid) {
   const n = store.groups.filter((g) => g.projectId === pid && !g.auto).length + 1, g = mkGroup(pid, `Group ${n}`);
   save(); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); return g;
 }
-function deleteGroup(g) { const home = store.groups.find((x) => x !== g && x.projectId === g.projectId && !x.auto); if (home) for (const sid of g.sessionIds) assign(sid, home); store.groups = store.groups.filter((x) => x !== g); for (const k of g.cards) if (k.type === 'term') { const sd = panelSid(g); if (sd && !termUsed(sd)) call('panel:term:stop', sd); } closeTab('g:' + g.id); save(); renderSide(); }
+// Deleting a group moves its chats, cards, arrows and frames to the project's home group. Artifacts (file/preview cards) stay unless alsoArts is set.
+function deleteGroup(g, alsoArts = false) {
+  const home = store.groups.find((x) => x !== g && x.projectId === g.projectId && !x.auto) || mkGroup(g.projectId, 'Group 1'), isArt = (c) => c.type === 'file' || c.type === 'preview';
+  const have = new Set([...home.sessionIds, ...home.cards.map(artId)]), mv = [...g.sessionIds];
+  for (const c of g.cards) if (alsoArts && isArt(c)) deleteArtifact(c, g.projectId); else if (!have.has(artId(c))) { home.cards.push(c); mv.push(artId(c)); }
+  const rs = mv.map((k) => g.layout[k]).filter(Boolean), hr = [...have].map((k) => home.layout[k]).filter(Boolean);
+  const dx = hr.length && rs.length ? Math.max(...hr.map((r) => r.x + r.w)) + 60 - Math.min(...rs.map((r) => r.x)) : 0;
+  for (const k of mv) if (g.layout[k] && !home.layout[k]) home.layout[k] = { ...g.layout[k], x: g.layout[k].x + dx };
+  for (const sid of g.sessionIds) assign(sid, home);
+  const ends = new Set([...home.sessionIds, ...home.cards.map(artId)]), same = (a, b) => a.from === b.from && a.to === b.to;
+  for (const f of g.flows || []) if (ends.has(f.from) && ends.has(f.to) && !home.flows.some((h) => same(h, f))) home.flows.push(f);
+  for (const l of g.ownerLinks || []) if (ends.has(l[0]) && ends.has(l[1]) && !home.ownerLinks.some((h) => h[0] === l[0] && h[1] === l[1])) home.ownerLinks.push(l);
+  if (g.skillLinks?.length) home.skillLinks = [...(home.skillLinks || []), ...g.skillLinks.filter((l) => ends.has(l.to) && ends.has(l.from))];
+  for (const fr of g.frames || []) (home.frames ||= []).push(typeof fr.x === 'number' ? { ...fr, x: fr.x + dx } : fr);
+  store.groups = store.groups.filter((x) => x !== g);
+  for (const k of g.cards) if (k.type === 'term') { const sd = panelSid(g); if (sd && !termUsed(sd)) call('panel:term:stop', sd); }
+  closeTab('g:' + g.id); save(); renderSide();
+}
 
 // ---------- artifacts (derived from chat history) ----------
 const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s)<>"'`\]]*)?/gi;
@@ -384,11 +417,13 @@ function inlineRename(row, cur, apply) {
   i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); };
   i.onblur = () => done(true); i.onclick = (e) => e.stopPropagation();
 }
-function confirmRow(row, text, label, fn) { // inline confirm that replaces the row (no prompt()/confirm())
-  renaming = true; const c = el('div', 'confirm'); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', text);
+function confirmRow(row, text, label, fn, opt) { // inline confirm that replaces the row (no prompt()/confirm())
+  renaming = true; const c = el('div', 'confirm' + (/^(Delete|Remove project)/.test(label) ? ' perm' : '')); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', text);
   const y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), end = () => { renaming = false; renderSide(); };
-  const acts = el('div', 'acts'); acts.append(n, y); c.append(el('span', '', text), acts);
-  y.onclick = () => { renaming = false; fn(); }; n.onclick = end; c.onkeydown = (e) => e.key === 'Escape' && end();
+  const acts = el('div', 'acts'); acts.append(n, y); c.append(el('span', '', text));
+  let ck = null; if (opt) { const lb = el('label', 'confirmopt'); lb.style.cssText = 'display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-2);margin-top:6px'; ck = el('input'); ck.type = 'checkbox'; lb.append(ck, el('span', '', opt)); c.append(lb); } // opt: unticked extra choice, passed to fn
+  c.append(acts);
+  y.onclick = () => { renaming = false; fn(ck?.checked); }; n.onclick = end; c.onkeydown = (e) => e.key === 'Escape' && end();
   row.replaceWith(c); n.focus();
 }
 const row = (cls, main, ...acts) => { const r = el('div', 'row ' + cls), b = el('button', 'main'); b.append(...main); r.append(b, ...acts); return [r, b]; };
@@ -410,7 +445,7 @@ function renderSide() {
     const [r, rb] = row('proj' + (closed ? ' collapsed' : ''), [ic('caret'), el('span', 't', p.name)]);
     rb.classList.add('chev'); rb.setAttribute('aria-expanded', !closed); r.title = p.path;
     rb.onclick = () => { store.collapsed[p.id] = !closed; save(); renderSide(); };
-    r.append(icb('ico sm', 'plus', 'New chat in ' + p.name, () => newChat(p.id)), icb('ico sm', 'more', 'Project actions', (e) => menu(e, [['Rename', () => inlineRename(r, p.name, (v) => call('projects:rename', p.id, v).then(refreshTree))], ['Remove from Relay', () => confirmRow(r, `Remove "${p.name}"? Its chats are deleted. Files on disk stay.`, 'Remove', () => delProject(p))]])));
+    r.append(icb('ico sm', 'plus', 'New chat in ' + p.name, () => newChat(p.id)), icb('ico sm', 'more', 'Project actions', (e) => menu(e, [['Rename', () => inlineRename(r, p.name, (v) => call('projects:rename', p.id, v).then(refreshTree))], ['Remove project from Relay…', () => confirmRow(r, `Remove project "${p.name}" from Relay? Its ${tree.sessions.filter((s) => s.projectId === p.id).length} chat(s) and their whole histories are permanently deleted and cannot be restored. Your files on disk are not touched.`, 'Remove project', () => delProject(p))]])));
     r.oncontextmenu = (e) => { e.preventDefault(); r.querySelector('.ico:last-child').click(); };
     nav.append(r);
     if (closed) continue;
@@ -426,7 +461,7 @@ function renderSide() {
       else if (!g.auto && g.sessionIds.some((sid) => unread.has(sid))) cb.append(el('span', 'wdot done', '')); // finished while you were elsewhere
       if (n) cb.append(el('small', 'kind', String(n)));
       cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); if (!g.fitted) { g.fitted = true; requestAnimationFrame(() => smooth(fit)); } }; // fit only the first time; after that keep the saved zoom and position
-      if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete', () => confirmRow(c, `Delete group "${g.name}"? Its chats move to another group.`, 'Delete', () => deleteGroup(g))]]))); }
+      if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete group', () => confirmRow(c, `Delete group "${g.name}"? Its chats, cards and arrows move to another group. Nothing else is deleted.`, 'Delete group', (also) => deleteGroup(g, !!also), 'Also delete its artifacts (files and previews)')]]))); }
       k.append(c);
     });
     if (gs.length < 2) vaultRow();
@@ -460,7 +495,7 @@ function renderMode() {
 }
 $('#m-proj').onclick = () => { store.sideMode = 'projects'; save(); renderMode(); };
 $('#m-files').onclick = () => { store.sideMode = 'files'; save(); renderMode(); };
-const chatMenu = (s, r) => [['Rename', () => inlineRename(r, s.title, (v) => call('sessions:rename', s.id, v).then(refreshTree))], ['Delete', () => confirmRow(r, `Delete "${s.title}"? Its history is removed.`, 'Delete', () => delSession(s))]];
+const chatMenu = (s, r) => [['Rename', () => inlineRename(r, s.title, (v) => call('sessions:rename', s.id, v).then(refreshTree))], ['Delete chat…', () => confirmRow(r, `Permanently delete the chat "${s.title}"? Its whole message history is erased and cannot be restored.`, 'Delete chat', () => delSession(s))]];
 const winLabel = (w) => w.minutes ? (w.minutes % 1440 === 0 ? w.minutes / 1440 + 'd' : w.minutes % 60 === 0 ? w.minutes / 60 + 'h' : w.minutes + 'm') : (w.label || w.name || '');
 function renderLimits() {
   const box = $('#lim'); box.replaceChildren(); let any = false;
@@ -818,7 +853,7 @@ function buildVault(t) {
   // ----- side panel: notes + items of the open bubble
   const panel = el('aside', 'vpanel'), ph = el('div', 'ph'), pname = el('span', 'tt vname'), pcnt = el('small', 'vcount'), ta = el('textarea', 'vnotes'), list = el('div', 'vitems'), addr = el('div', 'vadd'), ni = el('input'), nb = el('button', 'btn sm', 'Add note');
   panel.hidden = true; ni.placeholder = 'Quick note'; ni.setAttribute('aria-label', 'Quick note'); ta.setAttribute('aria-label', 'Notes'); ta.placeholder = 'Notes the agents should remember…'; addr.append(ni, nb);
-  const pmore = icb('ico sm', 'more', 'Bubble actions', (e) => { e.stopPropagation(); menu(e, [['Rename', () => rename()], ['Delete', () => confirmDel()]]); }), pclose = icb('ico sm', 'x', 'Close panel', () => openPanel(null));
+  const pmore = icb('ico sm', 'more', 'Bubble actions', (e) => { e.stopPropagation(); menu(e, [['Rename', () => rename()], ['Delete bubble…', () => confirmDel()]]); }), pclose = icb('ico sm', 'x', 'Close panel', () => openPanel(null));
   ph.append(pname, el('span', 'sp'), pcnt, pmore, pclose); panel.append(ph, ta, addr, list); c.append(panel);
   let tm = 0, editing = false; ta.oninput = () => { clearTimeout(tm); const id = open; tm = setTimeout(() => call('vault:notes:set', pid, id, ta.value), 500); };
   ta.onblur = () => { clearTimeout(tm); if (open && bub(open) && ta.value !== (bub(open).notes || '')) call('vault:notes:set', pid, open, ta.value); };
@@ -838,8 +873,8 @@ function buildVault(t) {
   }
   function confirmDel() {
     const b = bub(open); if (!b) return; panel.querySelector('.confirm')?.remove(); const bid = b.id;
-    const cf = el('div', 'confirm over'), y = el('button', 'btn sm danger', 'Delete'), no = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); cf.setAttribute('role', 'alertdialog'); acts.append(no, y);
-    cf.append(el('span', '', `Delete "${b.name}" and its ${b.items.length} item${b.items.length === 1 ? '' : 's'}? Copied files are removed. Folders on disk stay.`), acts);
+    const cf = el('div', 'confirm over'), y = el('button', 'btn sm danger', 'Delete bubble'), no = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); cf.setAttribute('role', 'alertdialog'); acts.append(no, y);
+    cf.append(el('span', '', `Delete the bubble "${b.name}" and its ${b.items.length} item${b.items.length === 1 ? '' : 's'} from the Vault? Copies stored in Relay are removed for good; the original folders and files on disk are not touched.`), acts);
     y.onclick = () => call('vault:bubble:delete', pid, bid); no.onclick = () => cf.remove(); panel.append(cf); no.focus();
   }
   async function render() {
@@ -883,7 +918,7 @@ function buildVault(t) {
   }, { passive: false });
   c.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.vrail,.vpanel')) return; e.preventDefault(); const nd = e.target.closest('.gn'), p = toWorld(e.clientX, e.clientY, c, view), n = nd && gn.get(nd.dataset.id);
-    if (n?.kind === 'bubble') return menu(e, [['Rename', () => { openPanel(n.id); rename(); }], ['Delete', () => { openPanel(n.id); confirmDel(); }]]);
+    if (n?.kind === 'bubble') return menu(e, [['Rename', () => { openPanel(n.id); rename(); }], ['Delete bubble…', () => { openPanel(n.id); confirmDel(); }]]);
     if (n?.kind === 'item') return menu(e, [['Remove from bubble', () => { const m = gn.get(n.id); if (m) call('vault:remove', pid, m.bid, m.id); }]]);
     menu(e, [['New bubble here', () => newBubble(p)], ['New note here', () => newNote(e, p)], ['Auto-arrange', arrange]]);
   });
@@ -1175,7 +1210,7 @@ function buildPane(sid) {
   root.addEventListener('pointerdown', () => focus !== sid && focusPane(sid));
   dropFiles(p);
   movable(p, head, sid, () => panes.get(sid) === p);
-  const items = () => { const s = sess(sid); return [['Job title and instructions', () => editChatJob(p)], ['Rename chat', () => renamePane(p)], ['Delete chat', () => confirmPane(p, `Delete "${s?.title}"? Its history is removed.`, 'Delete', () => delSession(s))], ['Export', () => call('chat:export', sid)], ['Remove from canvas', () => closePane(sid)], ['Permission mode', null], ...PMODES.map(([k, n]) => [(p.info?.mode || 'edits') === k ? [n, ic('check')] : n, () => setMode(p, k)]), [store.boss === sid ? 'Unmark boss' : 'Mark as boss', () => { store.boss = store.boss === sid ? null : sid; save(); for (const q of panes.values()) updateHead(q); }]]; };
+  const items = () => { const s = sess(sid); return [['Job title and instructions', () => editChatJob(p)], ['Rename chat', () => renamePane(p)], ['Delete chat…', () => confirmPane(p, `Permanently delete the chat "${s?.title}"? Its whole message history is erased and cannot be restored. To keep the chat, use "Remove from canvas" instead.`, 'Delete chat', () => delSession(s))], ['Export', () => call('chat:export', sid)], ['Remove from canvas', () => closePane(sid)], ['Permission mode', null], ...PMODES.map(([k, n]) => [(p.info?.mode || 'edits') === k ? [n, ic('check')] : n, () => setMode(p, k)]), [store.boss === sid ? 'Unmark boss' : 'Mark as boss', () => { store.boss = store.boss === sid ? null : sid; save(); for (const q of panes.values()) updateHead(q); }]]; };
   const arrowItems = () => [...items(), ...p.G.flows.filter(f => f.from === sid).map(f => ['Edit arrow to ' + nameOf(f.to), () => editFlow(p.G, f)])];
   more.onclick = (e) => menu(e, arrowItems()); head.addEventListener('contextmenu', (e) => { if (selMenu(e, sid)) return; e.preventDefault(); e.stopPropagation(); menu(e, arrowItems()); });
   x.onclick = () => (pref('confirmRemove') ? confirmPane(p, `Remove "${sess(sid)?.title}" from the canvas? The chat is kept.`, 'Remove', () => closePane(sid)) : closePane(sid));
@@ -1224,7 +1259,7 @@ function renamePane(p) {
   i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); }; i.onblur = () => done(true);
 }
 function confirmPane(p, text, label, fn) {
-  const c = el('div', 'confirm over'), y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); c.setAttribute('role', 'alertdialog'); acts.append(n, y); c.append(el('span', '', text), acts);
+  const c = el('div', 'confirm over' + (/^Delete/.test(label) ? ' perm' : '')), y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); c.setAttribute('role', 'alertdialog'); acts.append(n, y); c.append(el('span', '', text), acts);
   n.onclick = () => c.remove(); y.onclick = () => { c.remove(); fn(); }; c.onkeydown = (e) => e.key === 'Escape' && c.remove(); p.root.append(c); n.focus();
 }
 function updateHead(p) {
@@ -1323,7 +1358,7 @@ function addMsg(p, m) {
   else if (m.from === 'system') { node.className = 'sys'; node.textContent = m.text; if (m.failure) { const mt = el('div', 'meta'); mt.append(retryBtn(p)); node.append(mt); } }
   else {
     node.className = m.progress ? 'a progress' : 'a'; const who = el('div', 'who', disp(m.from) + (m.via ? ` via ${disp(m.via)}` : '') + (m.progress ? ' · Progress' : ''));
-    const tx = rich(el('div', 'tx'), Flow.clean(stripSpawns(cleanInputText(m.text))));
+    mdSid = p.sid; let tx; try { tx = rich(el('div', 'tx'), Flow.clean(stripSpawns(cleanInputText(m.text)))); } finally { mdSid = null; }
     const isResult = !m.askUser && !m.failure && (Array.isArray(m.activity) || m.files?.length);
     const result = isResult ? workResult(p, m, tx) : null;
     node.append(who, result || tx);
@@ -1380,7 +1415,7 @@ function renderQueue(p) {
   p.qbox.replaceChildren(); p.qbox.hidden = !p.queue.length;
   for (const it of p.queue) {
     const r = el('div', 'qrow'), txt = (it.text || '').trim() || (it.files || []).map((f) => f.name).join(', ') || 'Attachment', t = el('span', 'qt', txt); t.title = txt;
-    const go = el('button', 'btn sm ghost', 'Send now'), ed = el('button', 'btn sm ghost', 'Edit'), del = el('button', 'btn sm ghost', 'Delete');
+    const go = el('button', 'btn sm ghost', 'Send now'), ed = el('button', 'btn sm ghost', 'Edit'), del = el('button', 'btn sm ghost', 'Delete queued message');
     go.title = 'Interrupt current work, then send this message'; go.onclick = () => call('chat:queue-interrupt-send', p.sid, it.id);
     del.onclick = () => call('chat:queue-delete', p.sid, it.id);
     ed.onclick = () => {
@@ -1779,11 +1814,11 @@ function flowTouch(G) { G.flowActive = true; G.flowTouchAt = Date.now(); clearTi
 function flowSettle(G) {
   if (!G.flowActive || !store.groups.includes(G)) return;
   if (holdOn() || G.sessionIds.some((s) => working.has(s) || awaiting.has(s)) || Object.keys(store.flow.pend || {}).length) { flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); return; } // still busy, held or waiting for you: try again
-  G.flowActive = false; save(); relayEmit('flow-finished', { gid: G.id }); call('notify:flow').catch(() => {});
+  G.flowActive = false; save(); /* the finish event and notification come from FlowWatch (watchTick) only */
 }
 async function onTurnDone(sid) { relayEmit('turn-done', { sid }); // (chat-done below carries the message) // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
   const G0 = store.groups.find((g) => g.ownerLinks.some((l) => l[1] === sid)), up = G0?.ownerLinks.find((l) => l[1] === sid)?.[0], stopped = userStop.delete(sid);
-  if (stopped) { if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
+  if (stopped) { watchStop(sid); if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
   const hasFlow = store.groups.some((g) => g.flows.some((f) => f.from === sid));
   const hist = (await call('chat:history', sid)) || [], m = hist.at(-1);
   if (!m || m.from === 'user' || m.from === 'system' || m.progress || m.at < (wstart.get(sid) || 0) - 2000) { if (up && !hasFlow) { awaiting.delete(sid); reportFlush(G0, up); } return; } // last message must be this turn's agent answer
@@ -1828,7 +1863,7 @@ function deliver(sid, o, key) { // send one routed message to a chat; a failed s
       (store.flow.paused ||= {})[sid] = message; flowPause(sid, message);
     }
     save();
-  });
+  }).finally(() => watchDelivery(o.to, -1));
 }
 function fireWait(k) { const w = store.flow.waits?.[k]; if (!w) return; delete store.flow.waits[k]; save(); deliver(w.sid, w.o); }
 function setHold(G, on) {
@@ -1839,13 +1874,14 @@ function setHold(G, on) {
 function syncHold() { const b = document.querySelector('#rail [data-act="hold"]'); if (!b) return; const on = holdOn(), n = heldCount(), tip = on ? `Resume the factory${n ? ` and send ${n} queued message${n > 1 ? 's' : ''}` : ''}` : 'Hold the factory: queue messages instead of sending'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.dataset.tip = tip; b.setAttribute('aria-label', tip); b.replaceChildren(ic(on ? 'play' : 'pause')); if (on && n) b.append(el('span', 'hn', String(n))); }
 const arrowName = (f) => `${nameOf(f.from)} → ${nameOf(f.to)}`;
 function dispatch(G, sid, o) { // deliver one routed message; returns true when the 12-step limit stopped it
-  if (o.to.startsWith('o:')) outAdd(o.to, nameOf(o.src), o.text);
+  if (o.to.startsWith('o:')) watchCandidate(G, o);
   else if (o.to.startsWith('pk:')) pickAdd(o.to, nameOf(o.src), o.text);
   else if (sess(o.to)) {
     const own = G.flows.find(f => f.from === sid && f.to === o.to)?.max; // an arrow's own cap replaces the general 12-step limit
     if (!own && (routeHops.get(sid) || 0) >= 12) return true;
     const hops = (routeHops.get(sid) || 0) + 1;
     routeHops.set(o.to, hops); (store.flow.hops ||= {})[o.to] = hops;
+    watchDelivery(o.to, 1);
     if (o.delay > 0) { const wk = uid(); (store.flow.waits ||= {})[wk] = { due: Date.now() + o.delay * 1000, sid, o }; save(); setTimeout(() => fireWait(wk), o.delay * 1000); } // saved, so a reload re-arms it (watchdog)
     else deliver(sid, o);
   }
@@ -1940,7 +1976,7 @@ function renameFrame(o) {
 const fitFrame = (o) => smooth(() => { fitView(cv, V(), [o.f]); applyView(); saveSoon(); });
 function frameMenu(e, o) {
   menu(e, [['Rename', () => renameFrame(o)], ['Fit to frame', () => fitFrame(o)], ['Color', null], ...TINTS.map(([n], i) => [(o.f.tint | 0) === i ? [n, ic('check')] : n, () => { H(o.G); o.f.tint = i; save(); paintFrame(o); }]),
-    ['Delete frame', () => { H(o.G); o.G.frames = o.G.frames.filter((x) => x !== o.f); save(); reconcileFrames(); }]]);
+    ['Delete frame (keeps its chats and cards)', () => { H(o.G); o.G.frames = o.G.frames.filter((x) => x !== o.f); save(); reconcileFrames(); }]]);
 }
 function buildFrame(f) {
   const G = mg, root = el('div', 'frame'), bar = el('div', 'fttl'), ft = el('span', 'ft'), rz = el('div', 'frz'), o = { f, G, root, ft }, more = icb('ico sm', 'more', 'Frame actions', (e) => { e.stopPropagation(); frameMenu(e, o); });
@@ -2300,7 +2336,7 @@ $('#newtab').onclick = async () => {
 };
 
 // ---------- settings tab: General / Rules / Agents / Skills / Appearance (settings:*, rules:get|save, agents:list|save|delete, skills:list|inUse) ----------
-const SECS = [['general', 'General'], ['connections', 'Connections'], ['canvas', 'Canvas & chats'], ['rules', 'Rules'], ['agents', 'Agents'], ['subagents', 'Subagents'], ['skills', 'Skills'], ['appearance', 'Appearance'], ['discord', 'Discord']];
+const SECS = [['general', 'General'], ['connections', 'Connections'], ['canvas', 'Canvas & chats'], ['rules', 'Rules'], ['agents', 'Agents'], ['subagents', 'Subagents'], ['skills', 'Skills'], ['appearance', 'Appearance'], ['sounds', 'Sounds'], ['phone', 'Phone'], ['discord', 'Discord']];
 const SET = [ // [key, title, type, options, group]; saved to the main settings file
   ['lead', 'Default agent', 'select', [['claude', 'Claude'], ['codex', 'Codex'], ['antigravity', 'Antigravity']], 'New chats'],
   ['defaultMode', 'Mode for new chats', 'select', [['edits', 'Full access'], ['auto', 'Auto'], ['super', 'Super Auto']], 'New chats'],
@@ -2579,9 +2615,11 @@ async function discordInfo() {
   return { project: p?.name || '', tokens: Object.values(i?.spend || {}).reduce((t, u) => t + (u?.tokens || 0), 0), working: active, total: ids.length, status: active ? 'Working' : 'Idle' };
 }
 function secDiscord(box) { return window.RelayDiscord ? window.RelayDiscord.mount(box, { call, el, stHead }) : box.append(stHead('Discord', 'The Discord settings file did not load.')); }
+function secSoundsSection(box) { return window.secSounds ? window.secSounds(box, { call, el, stHead }) : box.append(stHead('Sounds', 'The sounds settings file did not load.')); }
+function secPhone(box) { return window.RelayPhone && window.qrcode ? window.RelayPhone.mount(box, { call, el, stHead, on: (ev, fn) => bridge.on(ev, fn) }) : box.append(stHead('Phone', 'The phone settings file did not load.')); }
 function buildSettings() {
   const v = el('section', 'view'), wrap = el('div', 'stwrap'), nav = el('nav', 'stnav'), pane = el('div', 'stpane'); v.id = 'settingsview'; nav.setAttribute('aria-label', 'Settings sections'); wrap.append(nav, pane); v.append(wrap);
-  const fns = { general: secGeneral, connections: secConnections, canvas: secCanvas, rules: secRules, agents: secAgents, subagents: secSubagents, skills: secSkills, appearance: secAppearance, discord: secDiscord }; let tok = 0, general;
+  const fns = { general: secGeneral, connections: secConnections, canvas: secCanvas, rules: secRules, agents: secAgents, subagents: secSubagents, skills: secSkills, appearance: secAppearance, sounds: secSoundsSection, phone: secPhone, discord: secDiscord }; let tok = 0, general;
   v.show = async (id) => {
     if (!Object.hasOwn(fns, id)) return null;
     const t = ++tok; v.sec = id; for (const b of nav.children) { b.classList.toggle('on', b.dataset.sec === id); b.setAttribute('aria-current', b.dataset.sec === id ? 'page' : 'false'); }
@@ -2670,12 +2708,13 @@ function palOpen() {
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
+bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
 bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
   for (const sid of next) if (!working.has(sid)) { liveStatus.delete(sid); const p = panes.get(sid); if (p) p.workStart = Date.now(); }
   for (const sid of next) if (!working.has(sid)) wstart.set(sid, Date.now());
+  for (const sid of next) if (!working.has(sid)) watchStart(sid);
   const done = [...working].filter((s) => !next.has(s)); working = next;
   for (const p of panes.values()) syncWork(p);
   drawLinks(); window.RelayDiscord?.notify();
@@ -2737,3 +2776,161 @@ addEventListener('DOMContentLoaded', () => {
       } });
   }
 });
+
+// One place to follow a connected flow; final candidates are published only after work settles.
+store.watchRuns ||= {};
+for (const run of Object.values(store.watchRuns)) if (run.startedAt && !run.completedAt) run.interrupted = true;
+const watchDeliveries = new Map();
+let watchDialog = null, watchOutput = null, watchGroup = null;
+const watchRun = id => (store.watchRuns[id] ||= {});
+const watchIds = (G, id) => FlowWatch.members(G.flows, id);
+function watchDelivery(sid, delta) {
+  watchDeliveries.set(sid, Math.max(0, (watchDeliveries.get(sid) || 0) + delta));
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) watchRun(artId(c)).changedAt = Date.now();
+}
+function watchStop(sid) {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) (watchRun(artId(c)).errors ||= {})[sid] = nameOf(sid) + ': stopped by you. Restart this step to continue.';
+  save();
+}
+function watchStart(sid) {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (!watchIds(G, id).includes(sid)) continue;
+    const run = watchRun(id);
+    if (!run.startedAt || run.completedAt || run.interrupted || run.errors?.[sid]) store.watchRuns[id] = { startedAt: Date.now(), changedAt: Date.now(), errors: {}, receipts: {} };
+    else {
+      // Starting a new turn invalidates this chat's earlier receipt. Other
+      // connected chats may still hold receipts from the current flow.
+      if (run.receipts?.[sid]) {
+        delete run.receipts[sid];
+        const receipts = Object.values(run.receipts);
+        if (receipts.length) run.candidate = FlowWatch.combine(receipts); else delete run.candidate;
+      }
+      run.changedAt = Date.now(); delete run.interrupted; delete (run.errors ||= {})[sid];
+    }
+  }
+  save();
+}
+function watchMessage(m) {
+  if (m.from === 'user') watchStart(m.sessionId);
+  if (m.from !== 'system' || !m.failure) return;
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (watchIds(G, id).includes(m.sessionId)) { const r = watchRun(id); (r.errors ||= {})[m.sessionId] = m.text; r.changedAt = Date.now(); }
+  }
+  save();
+}
+function watchCandidate(G, o) {
+  let run = watchRun(o.to);
+  if (run.completedAt) run = store.watchRuns[o.to] = { startedAt: Date.now(), errors: {} };
+  run.startedAt ||= Date.now(); run.changedAt = Date.now();
+  (run.receipts ||= {})[o.src] = { src: nameOf(o.src), sid: o.src, text: String(o.text), at: Date.now() };
+  run.candidate = FlowWatch.combine(Object.values(run.receipts));
+  delete run.completedAt; save();
+}
+function watchState(G, id) {
+  const ids = watchIds(G, id), run = store.watchRuns[id];
+  const chats = ids.filter(k => G.sessionIds.includes(k));
+  const waitingIds = chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending')));
+  const agents = chats.map(sid => {
+    const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
+    const queued = !!(panes.get(sid)?.queue?.length || watchDeliveries.get(sid));
+    const paused = !!(store.flow.held || store.flow.paused?.[sid]);
+    const state = busy ? 'working' : failure ? 'failed' : waiting ? 'waiting' : paused ? 'paused' : queued ? 'queued' : 'idle';
+    const activity = busy ? liveStatus.get(sid) || 'Working' : failure || (waiting ? 'Waiting for your input' : paused ? 'Paused' : queued ? 'Queued for delivery' : 'Ready');
+    return { id: sid, name: nameOf(sid), state, activity };
+  });
+  const evidence = {
+    busy: chats.filter(k => working.has(k)).map(k => liveStatus.get(k) || nameOf(k)),
+    waiting: waitingIds.map(nameOf),
+    failures: Object.entries(run?.errors || {}).filter(([k]) => chats.includes(k)).map(([, text]) => text),
+    paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
+    queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
+    settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
+  };
+  const currentActivity = evidence.busy.length ? evidence.busy.join(', ') : evidence.waiting.length ? 'Waiting for your input: ' + evidence.waiting.join(', ') : evidence.failures.length ? 'Needs attention: ' + evidence.failures.join(', ') : evidence.queued ? 'Handing off queued work' : evidence.paused ? 'Flow paused' : evidence.settling ? 'Waiting for handoffs to settle' : 'No active work';
+  return { chats, agents, run, ...FlowWatch.status({ run, ...evidence }), snapshot: FlowWatch.snapshot({ run, chats, agents, currentActivity, ...evidence }) };
+}
+function watchTick() {
+  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
+    const id = artId(c); if (!store.watchRuns[id] || store.watchRuns[id].completedAt) continue;
+    const view = watchState(G, id), run = view.run;
+    if (view.state === 'completed' && !run.completedAt) {
+      run.completedAt = Date.now(); outAdd(id, run.candidate.src, run.candidate.text);
+      store.outRows[id][0].flowFinal = true; store.outRows[id][0].summary = FlowWatch.summary(run.candidate.text); save();
+      relayEmit('flow-finished', { gid: G.id, output: id, at: run.completedAt }); call('notify:flow', { sid: run.candidate.sid, text: FlowWatch.summary(run.candidate.text) }).catch(() => {});
+    }
+  }
+  paintFlowWatch();
+}
+function openFlowWatch(G = mg, output) {
+  if (!G) return;
+  watchDialog?.close(); watchGroup = G;
+  const choices = G.cards.filter(c => c.type === 'outputs');
+  watchOutput = output || (choices[0] && artId(choices[0]));
+  const d = watchDialog = el('dialog', 'flow-watch'); d.setAttribute('aria-label', 'Watch flow');
+  const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.onclick = () => d.close();
+  head.append(el('h2', '', 'Watch flow'), close); d.append(head, el('div', 'fw-body')); document.body.append(d);
+  d._watchUI = null;
+  d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
+}
+function makeWatchUI(dialog) {
+  const body = dialog.querySelector('.fw-body'), label = el('label', '', 'Flow output'), select = el('select'); label.append(select);
+  const status = el('section', 'fw-status'); status.dataset.state = 'idle'; status.setAttribute('role', 'status');
+  const statusTitle = el('b'), statusDetail = el('p'); status.append(statusTitle, statusDetail);
+  const steps = el('div', 'fw-steps'), empty = el('p');
+  const summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary'));
+  const result = el('section', 'fw-result'), full = el('div', 'ofx'); result.append(el('h3', '', 'Full result'), full);
+  const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
+  copy.type = vault.type = 'button';
+  copy.onclick = () => navigator.clipboard.writeText(dialog._watchText || '').then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
+  vault.onclick = e => saveOutToVault(e, watchGroup, { title: 'Finished flow result', text: dialog._watchText || '' });
+  actions.append(copy, vault); body.replaceChildren(label, status, steps, empty, summary, result, actions);
+  select.dataset.fwKey = 'output'; select.onchange = () => { watchOutput = select.value; paintFlowWatch(); };
+  return dialog._watchUI = { body, select, status, statusTitle, statusDetail, steps, empty, summary, summaryText: summary.querySelector('.fw-summary'), result, full, actions, stepNodes: new Map(), choicesKey: '', resultKey: '', snapshotKey: '' };
+}
+function paintFlowWatch() {
+  if (!watchDialog) return;
+  const G = watchGroup, ui = watchDialog._watchUI || makeWatchUI(watchDialog);
+  if (!store.groups.includes(G)) { ui.empty.textContent = 'This canvas is no longer available.'; ui.empty.hidden = false; ui.select.disabled = true; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
+  const choices = G.cards.filter(c => c.type === 'outputs');
+  if (!choices.some(c => artId(c) === watchOutput)) watchOutput = choices[0] ? artId(choices[0]) : null;
+  const choicesKey = JSON.stringify(choices.map(c => [artId(c), c.name]));
+  if (choicesKey !== ui.choicesKey) { ui.choicesKey = choicesKey; ui.select.replaceChildren(); for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); ui.select.append(opt); } }
+  ui.select.disabled = !choices.length; if (ui.select.value !== (watchOutput || '')) ui.select.value = watchOutput || '';
+  if (!choices.length) { ui.empty.textContent = 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.'; ui.empty.hidden = false; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
+  ui.empty.hidden = true;
+  const view = watchState(G, watchOutput);
+  const snapshotKey = JSON.stringify([watchOutput, choicesKey, view.snapshot]);
+  if (ui.snapshotKey === snapshotKey) return;
+  ui.snapshotKey = snapshotKey;
+  ui.status.dataset.state = view.state; ui.statusTitle.textContent = view.label; ui.statusDetail.textContent = view.detail;
+  const wanted = new Set(view.chats);
+  for (const [sid, node] of ui.stepNodes) if (!wanted.has(sid)) { node.remove(); ui.stepNodes.delete(sid); }
+  view.chats.forEach((sid, index) => {
+    let node = ui.stepNodes.get(sid);
+    if (!node) {
+      node = el('button', 'fw-step fw-agent'); node.type = 'button'; node.dataset.fwKey = 'step:' + sid;
+      node.append(el('div', 'fw-agent-heading'), el('div', 'fw-agent-activity'));
+      node.querySelector('.fw-agent-heading').append(el('span', 'fw-agent-name'), el('span', 'fw-agent-state'));
+      node.onclick = () => { watchDialog.close(); openSession(sid); }; ui.stepNodes.set(sid, node);
+    }
+    const agent = view.snapshot.agents.find(item => item.id === sid) || { name: nameOf(sid), state: 'idle', activity: 'Ready' };
+    node.dataset.state = agent.state;
+    const stateLabel = agent.state === 'working' ? 'Working' : agent.state === 'idle' ? 'Ready' : agent.state[0].toUpperCase() + agent.state.slice(1);
+    node.querySelector('.fw-agent-name').textContent = agent.name;
+    node.querySelector('.fw-agent-state').textContent = stateLabel;
+    node.querySelector('.fw-agent-activity').textContent = agent.activity;
+    node.setAttribute('aria-label', `${agent.name}. ${stateLabel}. ${agent.activity}. Open chat.`);
+    if (node.parentNode !== ui.steps || ui.steps.children[index] !== node) ui.steps.append(node);
+  });
+  const complete = view.state === 'completed' && !!view.run?.completedAt && !!view.run?.candidate;
+  ui.summary.hidden = ui.result.hidden = ui.actions.hidden = !complete; ui.empty.hidden = complete;
+  if (!complete) ui.empty.textContent = 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.';
+  if (complete) {
+    const text = String(view.run.candidate.text || ''), key = JSON.stringify([watchOutput, view.run.completedAt, view.run.candidate.at, text]);
+    ui.summaryText.textContent = FlowWatch.summary(text);
+    if (key !== ui.resultKey) { ui.resultKey = key; ui.full.replaceChildren(); md(ui.full, text); }
+    watchDialog._watchText = text;
+  }
+}
+const watchButton = icb('', 'branch', 'Watch flow', () => openFlowWatch()); watchButton.id = 'watch-flow'; watchButton.type = 'button'; watchButton.dataset.tip = 'Watch flow'; $('#rail').append(watchButton);
+setInterval(watchTick, 1000);

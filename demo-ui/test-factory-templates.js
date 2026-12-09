@@ -20,4 +20,5 @@ assert.strictEqual(F.clampN(9), 3); assert.strictEqual(F.clampN(0), 1);
 const rc = F.roleClip({ title: 'x', job: 'j' }); assert.strictEqual(rc.chats[0].bio, 'j'); assert.strictEqual(rc.flows.length, 0);
 assert.strictEqual(F.fromClip('n', 'nope'), null); assert.strictEqual(F.fromClip('n', JSON.stringify({ relayFlow: 1, chats: [], cards: [] })), null);
 assert.strictEqual(F.fromClip('n', JSON.stringify(full)).clip.chats.length, full.chats.length);
+assert(F.roles('pbr', 1).find((r) => r.key === 'plan').job.includes('Research first'), 'planner starts with the research-first rule');
 console.log('factory templates ok');

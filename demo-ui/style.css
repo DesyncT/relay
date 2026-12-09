@@ -560,3 +560,8 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 .autoswitch{display:inline-flex;align-items:center;gap:6px;padding:2px 4px;font-size:12px;color:var(--text-2);background:none;border:0;cursor:pointer;border-radius:var(--r-ctl)}.autoswitch:focus-visible{outline:2px solid var(--accent)}
 .autoswitch::after{content:"";width:28px;height:16px;border-radius:999px;background:radial-gradient(circle at 8px 50%,var(--text-2) 5px,transparent 5.5px),var(--line);transition:background var(--t1)}
 .autoswitch[aria-checked=true]{color:var(--text)}.autoswitch[aria-checked=true]::after{background:radial-gradient(circle at 20px 50%,var(--bg) 5px,transparent 5.5px),var(--accent)}
+/* chat file-path chips (developer2) */
+.pchip{display:inline-flex;align-items:center;gap:4px;padding:1px 4px 1px 6px;margin:0 1px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--card);vertical-align:baseline}
+.pchip code{background:none;padding:0}
+.pchip-b{font-size:11px;padding:1px 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer}
+.pchip-b:hover,.pchip-b:focus-visible{background:var(--hover);color:var(--text)}

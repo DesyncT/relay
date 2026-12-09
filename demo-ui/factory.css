@@ -22,3 +22,8 @@ dialog.fb::backdrop { background: var(--scrim, var(--bg)); opacity: .8; }
 .el-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; border-top: 1px solid var(--line, var(--border)); padding: 4px 0; }
 .el-row .el-x { grid-column: 1 / -1; color: var(--muted, inherit); overflow-wrap: anywhere; } .el-empty { color: var(--muted, inherit); }
 .el-failed b, .el-handler b { color: var(--danger, inherit); }
+
+/* Permanent deletes look different from plain removals */
+.confirm.perm { border-color: var(--danger, var(--line, currentColor)); }
+.confirm.perm > span:first-child { font-weight: 600; }
+.confirm.perm .btn.danger { background: var(--danger, var(--card)); color: var(--on-danger, var(--text)); border-color: var(--danger, currentColor); font-weight: 600; }

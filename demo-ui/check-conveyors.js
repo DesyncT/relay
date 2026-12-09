@@ -33,7 +33,7 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
   await ev("route(mg,ids[0],101,'Needs fixes.\\n@route '+mg.flows[1].id)");
   assert(await ev("deliveries.length===2&&deliveries[1][0]===ids[2]&&deliveries[1][1].includes('Fix the reported issues.')"));
   await ev("route(mg,ids[0],102,'Undecided');routeHops.set(ids[0],12);route(mg,ids[0],103,'Approved.\\n@route '+mg.flows[0].id)");
-  assert.strictEqual(await ev('deliveries.length'), 2);
+  assert.strictEqual(await ev("deliveries.filter(d=>!d[1].includes('no valid arrow decision')).length"), 2); // the undecided answer is re-asked, never routed
   assert(await ev("panes.get(ids[0]).log.textContent.includes('Paused after 12')"));
   assert(await ev('addFlow(mg,ids[2],ids[0])'), 'Return arrow allowed');
   await ev("mg.cards.push({id:'test',type:'outputs'});routeHops.clear();deliveries=[];mg.flows=[{id:'review',from:ids[0],to:ids[1]},{id:'fail',from:ids[1],to:ids[2],condition:'Failed'},{id:'pass',from:ids[1],to:'o:test',condition:'Passed'},{id:'retry',from:ids[2],to:ids[0]}];store.flow={fwd:{},pend:{}};route(mg,ids[0],200,'Start');route(mg,ids[1],201,'Needs fixes.\\n@route fail');route(mg,ids[2],202,'Fixed');route(mg,ids[0],203,'Review again');route(mg,ids[1],204,'Approved.\\n@route pass');route(mg,ids[1],204,'Approved.\\n@route pass')");
