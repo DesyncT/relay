@@ -1,4 +1,3 @@
-const RESET_NOTICE = /^\s*resets?\s+(?:at\s+)?(?:\d{1,2}:[0-5]\d(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))\b/i;
 // Turn control for the agent conversation. Pure, so it can be tested without Electron.
 // An agent may end a message with one tag: [pass @claude] [pass @codex] [ask-user] [done].
 // Models often append it inline ("...start building? [ask-user]"), so the tag only has to be last, not on its own line.
@@ -52,13 +51,28 @@ function parseSubs(raw) {
   return { text, subs: subs.slice(0, 3) };
 }
 
+// isAsk(text): the ask-user marker counts only as the END of the LAST non-empty line, outside fenced code and inline code.
+// Mentioning the marker anywhere else (in backticks, in a code block, mid-text) is just text and the answer routes normally.
+function isAsk(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n'), inside = []; let fence = null;
+  lines.forEach((l, i) => { const e = l.match(/^\s*(`{3,}|~{3,})/); if (e) { if (!fence) fence = e[1]; else if (e[1][0] === fence[0] && e[1].length >= fence.length) fence = null; inside[i] = true; } else inside[i] = !!fence; });
+  let last = lines.length - 1; while (last >= 0 && !lines[last].trim()) last--;
+  if (last < 0 || inside[last]) return { ask: false };
+  const line = lines[last].trimEnd(), m = /\[ask-user(!)?(?:[:\s]([^\]]*))?\][\s.]*$/i.exec(line);
+  if (!m || ((line.slice(0, m.index).match(/`/g) || []).length % 2)) return { ask: false }; // a marker inside an inline code span does not count
+  const questions = m[2] ? m[2].split('|').map((o) => o.split('::')[0].trim()).filter(Boolean) : [];
+  return { ask: true, questions, ...(m[1] && { important: true }) };
+}
+
 function parseTurn(raw0, who, trigger) {
   let { text: raw, subs } = parseSubs(raw0);
   const files = []; // [file: path] lines: files the agent shares as cards (max 4)
   raw = raw.replace(/^[ \t]*\[file:\s*([^\]\n]+?)\s*\][ \t]*$/gim, (_m, p) => { files.push(p); return ''; }).replace(/\n{3,}/g, '\n\n');
   // Question controls are metadata even when the model adds prose after them.
-  const m = /\s*\[(ask-user()(!)?(?:[:\s]([^\]]*))?)\]/i.exec(raw)
+  const asked = isAsk(raw).ask;
+  let m = /\s*\[(ask-user()(!)?(?:[:\s]([^\]]*))?)\]/i.exec(raw)
     || /\s*\[(pass @(claude|codex)|ask-user(!)?(?:[:\s]([^\]]*))?|done)\][\s.]*$/i.exec(raw.trimEnd());
+  if (m && /^ask-user/i.test(m[1]) && !asked) m = /\s*\[(pass @(claude|codex)|done)\][\s.]*$/i.exec(raw.trimEnd()); // a marker mentioned mid-text or in code is not a question
   const text = m ? (raw.slice(0, m.index) + (/^ask-user/i.test(m[1]) ? raw.slice(m.index + m[0].length) : '')).replace(/\s*\[ask-user!?(?:[:\s][^\]]*)?\]/gi, '').trim() : raw.trim();
   const tag = m ? (/^ask-user/i.test(m[1]) ? 'ask-user' : m[1].toLowerCase()) : '';
   // [ask-user: A | B | C], each optionally "Label :: what picking it does"
@@ -163,7 +177,7 @@ function cleanErrorMessage(errText, provider = 'agent') {
   }
 
   // 5. Rate / usage limits check
-  const isRateLimit = RESET_NOTICE.test(text) || /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|\b429\b|\b529\b|overloaded|resource[_ ]exhausted/i.test(text) ||
+  const isRateLimit = /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|\b429\b|\b529\b|overloaded|resource[_ ]exhausted/i.test(text) ||
                       /api_error_status":\s*429|usage_limit_reached|usage[_ ]?limit|hit your .{0,30}limit|rate[_ ]?limit|exceeded your current quota|too many requests|credit balance|insufficient[_ ]credits?|out of credits/i.test(String(errText));
   if (isRateLimit) {
     const limitSentenceMatch = /(?:You['’]ve hit your (?:usage |session )?limit[^\n\r"]*|resets? (?:at )?\d+[^\n\r"]*|try again at[^\n\r"]*|Rate limit reached[^\n\r"]*|Exceeded your current quota[^\n\r"]*|credit balance is too low[^\n\r"]*)/i.exec(text);
@@ -227,7 +241,7 @@ function formatFailureInfo(errText, provider = 'claude') {
     title = 'Install the CLI';
     badge = 'amber';
     action = 'install';
-  } else if (RESET_NOTICE.test(lower) || /session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
+  } else if (/session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
     title = /usage|credit|quota/i.test(lower) ? 'Usage limit reached' : 'Session limit reached';
     badge = 'amber';
     action = 'switch';
@@ -280,7 +294,7 @@ function formatFailureInfo(errText, provider = 'claude') {
   };
 }
 
-const exported = { parseTurn, parseSubs, mentions, route, stale, isGo, otherOf, answeredQuestions, isConversation, conversationReply, NAMES, cleanErrorMessage, formatFailureInfo };
+const exported = { isAsk, parseTurn, parseSubs, mentions, route, stale, isGo, otherOf, answeredQuestions, isConversation, conversationReply, NAMES, cleanErrorMessage, formatFailureInfo };
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = exported;
 }

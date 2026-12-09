@@ -9,9 +9,10 @@ function splitAutomatic(value, injected) {
     else if (!fence && HEADER.test(line)) headers.push({ at: offset, live: line.startsWith('Relay chat status (') });
     offset += line.length + 1;
   }
-  if (!headers.length) return { text: original, context: '', live: '' };
+  if (!headers.length) return { text: original, context: '', live: '', route: '' };
   const blocks = headers.map((h, i) => ({...h,text:text.slice(h.at, headers[i+1]?.at ?? text.length).trim()}));
-  return { text: original, context: blocks.filter(h=>!h.live).map(h=>h.text).join('\n\n'), live: blocks.filter(h=>h.live).map(h=>h.text).join('\n\n') };
+  const isRoute=h=>h.text.startsWith('Relay arrow conditions ('); // the arrow rule alone: prompts put it LAST so the final answer ends with the decision line
+  return { text: original, context: blocks.filter(h=>!h.live&&!isRoute(h)).map(h=>h.text).join('\n\n'), live: blocks.filter(h=>h.live).map(h=>h.text).join('\n\n'), route: blocks.filter(isRoute).map(h=>h.text).join('\n\n') };
 }
 function writeChanged(file, text) {
   try { if (fs.readFileSync(file, 'utf8') === text) return; } catch {}
@@ -32,6 +33,7 @@ function prepareContext({dataDir, session, inventory, guide, workflow = ''}) {
     'Current workflow:\n'+(workflow||'Complete the user request with the smallest coherent implementation and meaningful verification.'),
     'Current assigned skills, input protocol, and routes:\n'+(automatic.context||'None. Earlier assignments have been cleared.'),
     'Saved memory and recent task summaries (consult when relevant):\n'+JSON.stringify({memory:session.memory||[],tasks:session.tasks||[]}),
+    ...(automatic.route?['Routes (last rule; applies to your FINAL answer):\n'+automatic.route]:[]),
   ].join('\n\n');
   writeChanged(stepPath,step);writeChanged(inventoryPath,JSON.stringify(inventory,null,2));
   writeChanged(guidePath,guide+'\n\nRead the current canvas inventory before management changes: '+inventoryPath+'\nDo not edit source, session files or these generated context snapshots to manage chats. Use @manage.');
@@ -42,6 +44,7 @@ function prepareContext({dataDir, session, inventory, guide, workflow = ''}) {
     `Only for Relay canvas/Vault/spawn operations, read ${JSON.stringify(guidePath)}. Full inventory: ${JSON.stringify(inventoryPath)} (reread before management changes).`,
     `Memory on demand: Vault index ${JSON.stringify(vaultPath)} if present. Full chat history ${JSON.stringify(historyPath)} is read-only; search specific messages if older context is needed. Do not load whole archives by default.`,
     automatic.live,
+    automatic.route,
   ].filter(Boolean).join('\n\n');
   return {prompt,revision,stepPath,inventoryPath,guidePath,historyPath};
 }

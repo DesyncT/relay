@@ -1,0 +1,350 @@
+[
+ {
+  "name": "real-1",
+  "kind": "real",
+  "text": "\nEvery developer hands off to the assistant with:\n- the result\n- the paths of the files they changed\n- their checks, run one at a time\n\nYou won't need to answer anything; I'll handle any questions that come up.\n\n@route 9hr7w0o\n@route waz6jys\n@route q1phhy4\n@route tisx3rh",
+  "strict": [
+   "9hr7w0o",
+   "waz6jys",
+   "q1phhy4",
+   "tisx3rh"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-2",
+  "kind": "real",
+  "text": "\n@route none",
+  "strict": [
+   "none"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-3",
+  "kind": "real",
+  "text": "\n**Not yet verified:** the exact cause of the 2 rejected `@route none` lines and of the stale IDs. developer1 reproduces both from the saved cases before fixing them.\n\nNothing has been edited. I'm handing this to the designer, who passes the package to the boss.\n\n@route none",
+  "strict": [
+   "none"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-4",
+  "kind": "real",
+  "text": "\n**Added acceptance checks:**\n- the plan includes a research comparison with sources for each area\n- a test goal (\"make the Settings screen better\") runs from start to finish, including research, with zero user input\n\n@route bct2eh1",
+  "strict": [
+   "bct2eh1"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-5",
+  "kind": "real",
+  "text": "      - simulate a stuck chat and a lost handoff, and confirm each is recovered\n      - finally, run a real flow from start to finish with no human involved after the first message\n\n@route bct2eh1",
+  "strict": [
+   "bct2eh1"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-6",
+  "kind": "real",
+  "text": "\n**Verified:** the term counts above come from the shipped code. **Not yet run:** the audit itself, which starts right after the Phase 0 merge. Nothing has been edited. I'm handing this to the designer, who adds the design audit plan and passes the package to the boss.\n\n@route none",
+  "strict": [
+   "none"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-7",
+  "kind": "real",
+  "text": "\nSame rules as before: back up every file before editing it, use theme tokens only, and once the tester passes it, release and push (item 14).\n\n@route bct2eh1",
+  "strict": [
+   "bct2eh1"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-8",
+  "kind": "real",
+  "text": "\n**Not yet done:** the audit, the screenshots and the accessibility baseline. These come after the Phase 0 merge. Nothing has been edited. I'm handing this to the designer, who leads item 15 and passes the combined package to the boss.\n\n@route none",
+  "strict": [
+   "none"
+  ],
+  "tolerant": null
+ },
+ {
+  "name": "real-9",
+  "kind": "real",
+  "text": " retries failed deliveries, preserves wait timers across reloads, and escalates step limits to the boss. Use calm status lines such as “Retrying route…” and “Rerouted by boss.” Run `check-stall-recovery.js` on port 9615, then `test-autonomy-prompts.js`. Implementation and release checks are pending.",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-10",
+  "kind": "real",
+  "text": "ix op staging, de aparte zoekserver gaf conceptproducten nog terug. Na herstel leveren beide directe zoekroutes 0 van de 103 conceptproducten op. Ook de gewone overzichtspagina is gecontroleerd. De producten zijn behouden als concept. Ververs het tabblad één keer om eerder geladen kaarten te wissen.",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-11",
+  "kind": "real",
+  "text": "\n**Remaining limitation:** I didn’t perform a separate live visual review. The temp-profile cleanup limitation from the previous run wasn’t reassessed. @route c24lkev",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-12",
+  "kind": "real",
+  "text": "- `node --check demo-ui/app.js` passed.\n- The previously mentioned `check-watch-ui.js` is not present in this checkout; the matching UI check is `check-flow-watch.js`, which passed.\n\nNo actionable defects found. Live visual behavior was not verified. @route c24lkev",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-13",
+  "kind": "real",
+  "text": "n right-click the join request and choose **Copy as cURL (bash)**. Paste it here with your cookie or token replaced by `XXX`. Do the same for the request that lists giveaways, or the websocket frame under the WS filter. With those two, I can add the auto-join toggle to `limited-ui` in a single pass.",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-14",
+  "kind": "real",
+  "text": "\n@note factory_1202 memory: 2026-12-04, open beheeracties, databasebackup en WooCommerce-update, 2FA, Cloudflare WAF met rate limits, plugin-readmes blokkeren en de WooCommerce-webhook Delivery URL controleren.",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "real-15",
+  "kind": "real",
+  "text": "3. Leave the route pointing at `127.0.0.1:3000` and rely on the outgoing `dm_sync_product_to_node_proxy` path. The route stays dead, but nothing reaches production.\n\nWhich one do you want? I have changed no files and sent no test requests beyond the one unsigned probe.",
+  "strict": [],
+  "tolerant": null
+ },
+ {
+  "name": "plain",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route abc123",
+  "strict": [
+   "abc123"
+  ],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "two-routes",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route abc123\n@route def456",
+  "strict": [
+   "abc123",
+   "def456"
+  ],
+  "tolerant": [
+   "abc123",
+   "def456"
+  ]
+ },
+ {
+  "name": "none",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route none",
+  "strict": [
+   "none"
+  ],
+  "tolerant": [
+   "none"
+  ]
+ },
+ {
+  "name": "uppercase",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@ROUTE abc123",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "bold",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n**@route abc123**",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "backticks",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n`@route abc123`",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "italic",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n_@route abc123_",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "colon",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route: abc123",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "trailing-period",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route abc123.",
+  "strict": [
+   "abc123."
+  ],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "list-marker",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n- @route abc123",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "leading-spaces",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n   @route   abc123   ",
+  "strict": [],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "crlf",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\r\n\r\n@route abc123\r\n",
+  "strict": [
+   "abc123"
+  ],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "few-lines-up",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route abc123\n\nThanks!\nBye.",
+  "strict": [
+   "abc123"
+  ],
+  "tolerant": [
+   "abc123"
+  ],
+  "note": "route within the last few lines"
+ },
+ {
+  "name": "label",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route Reviewer",
+  "strict": [
+   "Reviewer"
+  ],
+  "tolerant": [
+   "rv1"
+  ],
+  "note": "arrow label resolves to its id (arrow rv1 has the condition \"Reviewer\")"
+ },
+ {
+  "name": "in-code-fence",
+  "kind": "synthetic",
+  "text": "Example:\n```\n@route abc123\n```\nNo real decision.",
+  "strict": [],
+  "tolerant": [],
+  "note": "inside a code fence it is not a decision"
+ },
+ {
+  "name": "in-prose",
+  "kind": "synthetic",
+  "text": "I will append @route abc123 once finished.",
+  "strict": [],
+  "tolerant": [],
+  "note": "mid-sentence mention is not a decision"
+ },
+ {
+  "name": "missing",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\nHanding this on to the next step.",
+  "strict": [],
+  "tolerant": []
+ },
+ {
+  "name": "empty",
+  "kind": "synthetic",
+  "text": "",
+  "strict": [],
+  "tolerant": []
+ },
+ {
+  "name": "only-route",
+  "kind": "synthetic",
+  "text": "@route abc123",
+  "strict": [
+   "abc123"
+  ],
+  "tolerant": [
+   "abc123"
+  ]
+ },
+ {
+  "name": "duplicate",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n@route abc123\n@route abc123",
+  "strict": [
+   "abc123",
+   "abc123"
+  ],
+  "tolerant": [
+   "abc123"
+  ],
+  "note": "duplicates collapse"
+ },
+ {
+  "name": "route-backtick-none-period",
+  "kind": "synthetic",
+  "text": "Done. Result is in the report.\n\n`@route` none.",
+  "strict": [],
+  "tolerant": [
+   "none"
+  ],
+  "note": "full stop after none still counts"
+ },
+ {
+  "name": "cut-off",
+  "kind": "synthetic",
+  "text": "Done. Result is in The next step is to wir",
+  "strict": [],
+  "tolerant": [],
+  "note": "answer cut off before any route"
+ },
+ {
+  "name": "no-route-package",
+  "kind": "synthetic",
+  "text": "Here is the package for the boss: plan, risks and checks. Nothing has been edited.",
+  "strict": [],
+  "tolerant": [],
+  "note": "C1: designer package without a route line"
+ }
+]

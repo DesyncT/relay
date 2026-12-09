@@ -4,7 +4,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 let call = async (ch, ...a) => {
   if (ch === 'chat:send') {
     try {
-      const relayContext = inputInstructions(a[0]) + skillInstructions(a[0]) + chatStatus(a[0]) + Flow.instructions(store.groups.flatMap(g => g.flows), a[0]) + (store.groups.some(g => g.flows.some(f => f.from === a[0] && !f.off && f.to.startsWith('o:'))) ? FlowWatch.instructions : '');
+      const relayContext = inputInstructions(a[0]) + skillInstructions(a[0]) + chatStatus(a[0]) + Flow.instructions(store.groups.flatMap(g => g.flows), a[0]);
       const s=sess(a[0]); if (!s) throw Error('Requesting chat is missing');
       a[3]={...(a[3]||{}),relayCanvas:canvasInventory(s.projectId),relayContext};
     }
@@ -1644,7 +1644,7 @@ function cleanInputText(text) {
 }
 function inputInstructions(sid) {
   if (!store.groups.some(g => !g.auto && g.sessionIds.includes(sid))) return '';
-  return '\n\nRelay input requests (missing user data):\nIf you need facts, variables, or decisions from the user, stop and ask instead of guessing. End your FINAL answer with [ask-user]. For several missing values, also output one standalone line before that tag: @input {"questions":["First question?","Second question?"]}. Use plain question strings, one per answer field, and request only information needed for this task. Relay collects the answers in an Input card and sends them back to this chat. Do not send unfinished work to other steps while waiting.';
+  return RelayAutonomy.inputBlock(); // chats never ask the user: a decision goes to the boss, only credentials reach you (autonomy.js)
 }
 function addInput(G, x, y) {
   // One shared inbox per canvas keeps agents' requests together.
@@ -1665,6 +1665,12 @@ function captureInput(sid, m) {
     for (const r of a?.requests || []) if (r.sid === sid && r.status === 'pending' && m.at > r.at) { r.status = 'resolved'; changed = true; }
     if (changed) { save(); if (mg === G) cards.get(artId(a))?.render?.(); }
     return false;
+  }
+  // D24: questions go to the boss; only sign-in or credentials reach the human's Input card. No boss (or the boss itself asking): the card, as before.
+  const boss = G.sessionIds.includes(store.boss) && store.boss !== sid ? store.boss : null, secret = questions.some(q => /pass(word|code)|sign.?in|log.?in|credential|api.?key|token|secret|2fa|verification code|otp/i.test(q.label));
+  if (boss && !secret) {
+    if ((store.flow.asked ||= {})[sid] === m.at) return true; store.flow.asked[sid] = m.at; save();
+    recovery({ sid, kind: 'ask' }); call('chat:send', boss, `Question from ${nameOf(sid)} (chat ${sid}). Answer it yourself from the project context. Reply with ONLY: @answer-for ${sid} <your answer>.\n\n` + questions.map(q => '- ' + q.label).join('\n'), [], { queue: true }); return true;
   }
   if (!a) { const r = G.layout[sid]; const pos = r ? slotNext(G, { ...r, w: 390, h: 470 }) : findSpot(G, 390, 470); addInput(G, pos.x, pos.y); a = G.cards.find(c => c.type === 'input'); }
   a.requests ||= [];
@@ -1767,16 +1773,27 @@ function flowDrag(e, from, side = 'r') {
   const up = (ev) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); tmp.remove(); tgt?.classList.remove('drop'); const id = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.pane')?.dataset.id; if (mg === G) skillFrom ? addSkillLink(G, from, id) : addFlow(G, from, id); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
+// ---------- flow finished: once every chat in a flow's group is idle and nothing waits, send flow-finished exactly once ----------
+const flowTimers = new Map();
+function flowTouch(G) { G.flowActive = true; G.flowTouchAt = Date.now(); clearTimeout(flowTimers.get(G.id)); flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); } // a flow chat finished a step; wait for the next hand-off to start
+function flowSettle(G) {
+  if (!G.flowActive || !store.groups.includes(G)) return;
+  if (holdOn() || G.sessionIds.some((s) => working.has(s) || awaiting.has(s)) || Object.keys(store.flow.pend || {}).length) { flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); return; } // still busy, held or waiting for you: try again
+  G.flowActive = false; save(); relayEmit('flow-finished', { gid: G.id }); call('notify:flow').catch(() => {});
+}
 async function onTurnDone(sid) { relayEmit('turn-done', { sid }); // (chat-done below carries the message) // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
   const G0 = store.groups.find((g) => g.ownerLinks.some((l) => l[1] === sid)), up = G0?.ownerLinks.find((l) => l[1] === sid)?.[0], stopped = userStop.delete(sid);
-  if (stopped) { watchStop(sid); if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
+  if (stopped) { if (up) { awaiting.delete(sid); reportFlush(G0, up); } return; } // stopped by the user: nothing is forwarded or reported
   const hasFlow = store.groups.some((g) => g.flows.some((f) => f.from === sid));
   const hist = (await call('chat:history', sid)) || [], m = hist.at(-1);
   if (!m || m.from === 'user' || m.from === 'system' || m.progress || m.at < (wstart.get(sid) || 0) - 2000) { if (up && !hasFlow) { awaiting.delete(sid); reportFlush(G0, up); } return; } // last message must be this turn's agent answer
   if (captureInput(sid, m) || m.askUser) return; // A question waits for its human answer; it is not a finished workstream.
+  bossDirectives(sid, m);
+  for (const G of store.groups) if (G.flows.some((f) => f.from === sid || f.to === sid)) flowTouch(G);
   if (!hasFlow && !up) return;
   await managementTurns.get(sid+':'+m.at);
   let text = Management.clean(stripSpawns(m.text));
+  if (hasFlow && Flow.markers(m.text).length && !Flow.markers(text).length) text += '\n' + Flow.markers(m.text).map((id) => '@route ' + id).join('\n'); // the check reads what the chat showed, not a stripped copy (C3)
   if (hasFlow && !Flow.clean(text) && Flow.markers(text).length) { // a reply that is only @route lines (e.g. an error handler's re-ask): decide with them, forward the earlier answer
     const prev = hist.slice(0, -1).reverse().find((x) => x.from !== 'user' && x.from !== 'system' && !x.progress && !x.askUser && Flow.clean(Management.clean(stripSpawns(x.text))));
     if (prev) text = Flow.clean(Management.clean(stripSpawns(prev.text))) + '\n' + Flow.markers(text).map((id) => '@route ' + id).join('\n');
@@ -1803,14 +1820,17 @@ function flowPause(sid, text) {
 }
 function holdOn() { return !!store.flow.held; } // Flow.hold/release own the pause and its ordered queue
 function heldCount() { return (store.flow.queue || []).length; }
-function deliver(sid, o) { // send one routed message to a chat; a failed send pauses the conveyor
-  call('chat:send', o.to, o.text, [], { queue: true }).then(ok => {
+function deliver(sid, o, key) { // send one routed message to a chat; a failed send pauses the conveyor. Each send is recorded in store.flow.out so the watchdog can retry a failed or lost one.
+  key ||= uid(); const rec = (store.flow.out ||= {})[key] = { ...(store.flow.out[key] || {}), from: sid, to: o.to, o, sentAt: Date.now(), failed: false };
+  return call('chat:send', o.to, o.text, [], { queue: true }).then(ok => {
     if (ok === null || ok === false) {
-      const message = 'Arrow delivery failed. Check the target chat, then send a new message to continue.';
-      (store.flow.paused ||= {})[sid] = message; flowPause(sid, message); save();
+      rec.failed = true; const message = 'Arrow delivery failed. Check the target chat, then send a new message to continue.';
+      (store.flow.paused ||= {})[sid] = message; flowPause(sid, message);
     }
-  }).finally(() => watchDelivery(o.to, -1));
+    save();
+  });
 }
+function fireWait(k) { const w = store.flow.waits?.[k]; if (!w) return; delete store.flow.waits[k]; save(); deliver(w.sid, w.o); }
 function setHold(G, on) {
   if (on) Flow.hold(store.flow);
   else { const q = Flow.release(store.flow); let paused = false; for (const o of q) paused = dispatch(G, o.src, o) || paused; if (paused) flowPause(q[0].src, 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.'); } // Resume sends the queued messages in order
@@ -1819,20 +1839,20 @@ function setHold(G, on) {
 function syncHold() { const b = document.querySelector('#rail [data-act="hold"]'); if (!b) return; const on = holdOn(), n = heldCount(), tip = on ? `Resume the factory${n ? ` and send ${n} queued message${n > 1 ? 's' : ''}` : ''}` : 'Hold the factory: queue messages instead of sending'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.dataset.tip = tip; b.setAttribute('aria-label', tip); b.replaceChildren(ic(on ? 'play' : 'pause')); if (on && n) b.append(el('span', 'hn', String(n))); }
 const arrowName = (f) => `${nameOf(f.from)} → ${nameOf(f.to)}`;
 function dispatch(G, sid, o) { // deliver one routed message; returns true when the 12-step limit stopped it
-  if (o.to.startsWith('o:')) watchCandidate(G, o);
+  if (o.to.startsWith('o:')) outAdd(o.to, nameOf(o.src), o.text);
   else if (o.to.startsWith('pk:')) pickAdd(o.to, nameOf(o.src), o.text);
   else if (sess(o.to)) {
     const own = G.flows.find(f => f.from === sid && f.to === o.to)?.max; // an arrow's own cap replaces the general 12-step limit
     if (!own && (routeHops.get(sid) || 0) >= 12) return true;
     const hops = (routeHops.get(sid) || 0) + 1;
     routeHops.set(o.to, hops); (store.flow.hops ||= {})[o.to] = hops;
-    watchDelivery(o.to, 1);
-    if (o.delay > 0) setTimeout(() => deliver(sid, o), o.delay * 1000); // a pending delay is lost on reload
+    if (o.delay > 0) { const wk = uid(); (store.flow.waits ||= {})[wk] = { due: Date.now() + o.delay * 1000, sid, o }; save(); setTimeout(() => fireWait(wk), o.delay * 1000); } // saved, so a reload re-arms it (watchdog)
     else deliver(sid, o);
   }
   return false;
 }
 function route(G, sid, at, text) {
+  for (const f of G.flows) f.toName = nameOf(f.to); // lets @route name an arrow by its target
   const component = Flow.components(G.flows).find(ids => ids.includes(sid)) || [sid];
   if (component.some(id => store.flow.paused?.[id])) return;
   const outgoing = Flow.onDone(store.flow, G.flows, sid, at, text, nameOf, sink, G.id);
@@ -1844,8 +1864,39 @@ function route(G, sid, at, text) {
     const message = 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.';
     (store.flow.paused ||= {})[sid] = message; flowPause(sid, message);
   }
-  if (G.flows.some(f => f.from === sid && f.condition?.trim()) && !Flow.markers(text).some(id => id === 'none' || G.flows.some(f => f.from === sid && String(f.id) === id))) { notice(sid, 'No valid arrow decision was returned. Send another message to evaluate the conditions.'); relayEmit('route-missing', { gid: G.id, sid, at }); }
+  if (G.flows.some(f => f.from === sid && f.condition?.trim())) {
+    if (Flow.decided(text, G.flows, sid)) { delete (store.flow.repair ||= {})[sid]; relayEmit('route-ok', { sid }); }
+    else { (store.flow.repair ||= {})[sid] = { gid: G.id, at, text: Flow.clean(text) }; relayEmit('route-missing', { gid: G.id, sid, at }); }
+  }
   save();
+}
+// ---------- recovery screens: one calm pill + one quiet notice per stall (updated in place); raw text only in a folded Details ----------
+const RECOVER = { // kind -> [pill tone, pill text, notice]
+  retry: ['working', 'Retrying route', (n, d) => `No route found. Asking ${n} again (${d.tries || 1} of 2).`], boss: ['done', 'Rerouted by boss', (n, d) => `Boss routed this to ${d.target || 'the next step'}.`],
+  attention: ['failed', 'Needs attention', () => "Couldn't find where this goes next. The flow is paused here."], stuck: ['waiting', 'Checking in', () => 'No activity for 20 min. Nudged once.'],
+  resend: ['working', 'Re-sending', (n, d) => `Handoff to ${d.target || 'the next chat'} re-sent.`], final: ['waiting', 'Waiting for result', (n) => `Asked ${n} for the final result.`],
+  limit: ['waiting', 'Sent to boss', () => 'Step limit reached. The boss decides whether to continue.'], ask: ['waiting', 'Asked the boss', () => 'Question sent to the boss.'] };
+const recoverUI = new Map();
+function recovery(d) { // d: {sid, kind, tries?, target?, raw?}; d.kind may also be the bus's stall kind (route/stuck/handoff/delivery/final/limit) with d.action
+  const kind = { route: d.action === 'boss' ? 'boss' : d.action === 'auto-none' ? 'attention' : 'retry', handoff: 'resend', delivery: 'resend' }[d.kind] || d.kind, spec = RECOVER[kind], p = panes.get(d.sid); if (!spec || !p) return;
+  let u = recoverUI.get(d.sid); if (!u || !u.note.isConnected) { u = { note: el('div', 'sys recover'), pill: el('span', 'rpill') }; u.note.setAttribute('role', 'status'); recoverUI.set(d.sid, u); p.log.append(u.note); p.tt.after(u.pill); }
+  const nm = nameOf(d.sid); u.pill.className = 'rpill ' + spec[0]; u.pill.textContent = spec[1]; u.pill.hidden = false; u.note.replaceChildren(spec[2](nm, d));
+  if (kind === 'attention') { const pick = el('button', 'rbtn', 'Pick route'), go = el('button', 'rbtn', 'Resume'); pick.onclick = (e) => pickRoute(e, d.sid); go.onclick = () => resolveRoute(d.sid, 'none'); u.note.append(' ', pick, go); }
+  if (d.raw) { const dt = el('details', 'rdetails'); dt.append(el('summary', '', 'Details'), el('pre', '', String(d.raw).slice(0, 1500))); u.note.append(dt); }
+  p.log.scrollTop = p.log.scrollHeight;
+}
+function clearRecovery(sid) { const u = recoverUI.get(sid); if (u) { u.pill.hidden = true; u.note.remove(); recoverUI.delete(sid); } }
+function resolveRoute(sid, value) { const r = (store.flow.repair || {})[sid], G = r && store.groups.find((g) => g.id === r.gid); if (!G) return; delete store.flow.repair[sid]; route(G, sid, Date.now(), r.text + '\n@route ' + value); clearRecovery(sid); }
+function pickRoute(e, sid) { const r = (store.flow.repair || {})[sid], G = r && store.groups.find((g) => g.id === r.gid); if (!G) return; menu(e, [['Send to…', null], ...G.flows.filter((f) => f.from === sid).map((f) => [nameOf(f.to), () => resolveRoute(sid, f.id)]), ['Nowhere (stop here)', () => resolveRoute(sid, 'none')]]); }
+RelayExt.on('stall', recovery); RelayExt.on('route-ok', (d) => clearRecovery(d.sid));
+// The boss answers for another chat: "@route-for <chat> <arrow id|none>" picks its arrow, "@answer-for <chat> <text>" answers its question.
+function bossDirectives(sid, m) {
+  if (sid !== store.boss) return;
+  for (const d of Flow.directives(m.text, 'route-for')) {
+    const r = (store.flow.repair || {})[d.sid], G = r && store.groups.find((g) => g.id === r.gid); if (!G) continue;
+    delete store.flow.repair[d.sid]; route(G, d.sid, m.at, r.text + '\n@route ' + d.value); const hit = G.flows.find((f) => f.from === d.sid && (String(f.id) === d.value || f.toName === d.value)); recovery({ sid: d.sid, kind: 'boss', target: hit ? nameOf(hit.to) : '' });
+  }
+  for (const d of Flow.directives(m.text, 'answer-for')) if (sess(d.sid) && store.groups.some((g) => g.sessionIds.includes(sid) && g.sessionIds.includes(d.sid))) call('chat:send', d.sid, 'Answer from the boss:\n' + d.value, [], { queue: true });
 }
 
 // ---------- pick card: a human chooses which answer (or which numbered/bulleted option) moves on ----------
@@ -2619,13 +2670,12 @@ function palOpen() {
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
+bridge.on('chat:msg', (m) => { if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
 bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
   for (const sid of next) if (!working.has(sid)) { liveStatus.delete(sid); const p = panes.get(sid); if (p) p.workStart = Date.now(); }
   for (const sid of next) if (!working.has(sid)) wstart.set(sid, Date.now());
-  for (const sid of next) if (!working.has(sid)) watchStart(sid);
   const done = [...working].filter((s) => !next.has(s)); working = next;
   for (const p of panes.values()) syncWork(p);
   drawLinks(); window.RelayDiscord?.notify();
@@ -2659,168 +2709,31 @@ addEventListener('DOMContentLoaded', () => {
   }
   if (typeof RelayErrors !== 'undefined') RelayErrors.init({ on: RelayExt.on, enabled: () => !!pref('errorHandler'), now: () => Date.now(), log: (gid) => (store.errlog ||= {})[gid] || [], setLog: (gid, l) => { (store.errlog ||= {})[gid] = l; save(); }, changed: (gid) => relayEmit('errlog-changed', { gid }),
     handlerSid: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(G.errorHandler) ? G.errorHandler : G?.sessionIds.find((sid) => /error handler/i.test(sess(sid)?.title || '')); }, held: () => holdOn(), stopped: (sid) => userStop.has(sid),
+    stall: (d) => relayEmit('stall', d), boss: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(store.boss) ? store.boss : null; }, name: (sid) => sess(sid)?.title,
     flowsFrom: (gid, sid) => (store.groups.find((g) => g.id === gid)?.flows || []).filter((f) => f.from === sid), retry: (sid) => bridge.call('chat:retry', sid), send: (sid, text) => call('chat:send', sid, text, [], { queue: true }) });
   if (typeof RelayAutopilot !== 'undefined') RelayAutopilot.init({ on: RelayExt.on, store, save, now: () => Date.now(), call, toast: toastMsg, errors: window.RelayErrors, addOutputs: (n) => RelayExt.addOutputs(n), handlerOn: () => !!pref('errorHandler'),
     held: () => holdOn(), gid: () => mg?.id, working: async (gid) => { const g = store.groups.find((x) => x.id === gid), w = await call('sessions:working').catch(() => []); return (w || []).filter((s) => g?.sessionIds.includes(s)); },
     boss: () => (mg?.sessionIds.includes(store.boss) ? store.boss : null), projectId: () => mg?.projectId, inGroup: (gid, sid) => !!store.groups.find((x) => x.id === gid)?.sessionIds.includes(sid), providers: () => ['claude', 'codex'],
     provider: async (sid) => (await call('chat:info', sid).catch(() => null))?.lead || 'claude', nudge: (gid, sid) => call('chat:send', sid, RelayErrors.reaskText((store.groups.find((x) => x.id === gid)?.flows || []).filter((f) => f.from === sid)), [], { queue: true }) });
+  if (typeof RelayWatchdog !== 'undefined') { // stall watchdog: unstick, redeliver, re-arm waits, force a late finish, hand limits to the boss (watchdog.js)
+    const lastAct = new Map(), wd = (store.watch ||= { tries: {}, reported: {} }), groupOf = (sid) => store.groups.find((g) => g.sessionIds.includes(sid)), bossOf = (g) => (g && g.sessionIds.includes(store.boss) ? store.boss : null);
+    bridge.on('chat:msg', (m) => { if (m?.sessionId) lastAct.set(m.sessionId, Date.now()); });
+    RelayWatchdog.init({ on: RelayExt.on, state: () => wd, now: () => Date.now(), save, log: (t) => console.info('[watchdog]', t), held: () => holdOn(),
+      status: (sid, t) => notice(sid, t), statusFor: (key, t) => { const r = store.flow.out?.[key]; if (r) notice(r.from, t); },
+      stop: (sid) => call('chat:stop', sid), retry: (sid) => call('chat:retry', sid), redeliver: (key) => { const r = store.flow.out?.[key]; if (!r) return; const g = groupOf(r.from); if (g && store.flow.paused) delete store.flow.paused[r.from]; return deliver(r.from, r.o, key); },
+      rearm: (k) => fireWait(k), rearmAll: () => { for (const [k, w] of Object.entries(store.flow.waits || {})) setTimeout(() => fireWait(k), Math.max(0, w.due - Date.now())); },
+      finish: (gid) => { const G = store.groups.find((g) => g.id === gid); if (G) flowSettle(G); },
+      boss: async (sid, text) => { const g = groupOf(sid) || mg, b = bossOf(g); if (!b || b === sid) return false; notice(sid, 'Asking the boss to reroute…'); await call('chat:send', b, text, [], { queue: true }); notice(sid, 'Rerouted by boss'); return true; },
+      limit: (d) => (wd.limitQueue ||= []).push({ key: 'err:' + d.sid + ':' + d.at, sid: d.sid, text: String(d.text || '').slice(0, 200) }),
+      observe: () => {
+        const now = Date.now(), out = store.flow.out || {}, working_ = [...working].map((sid) => ({ sid, last: Math.max(lastAct.get(sid) || 0, wstart.get(sid) || 0) })).filter((w) => w.last);
+        const deliveries = Object.entries(out).map(([key, r]) => { const started = working.has(r.to) || (wstart.get(r.to) || 0) >= r.sentAt - 2000 || (lastAct.get(r.to) || 0) > r.sentAt; if (started && !r.failed) { delete out[key]; return null; } if (now - r.sentAt > 36e5) { delete out[key]; return null; } return { key, from: r.from, to: r.to, sentAt: r.sentAt, started, failed: !!r.failed }; }).filter(Boolean);
+        const waits = Object.entries(store.flow.waits || {}).map(([key, w]) => ({ key, due: w.due }));
+        const flows = store.groups.filter((g) => g.flowActive).map((g) => ({ gid: g.id, idleSince: g.flowTouchAt || 0, pending: g.sessionIds.some((s) => working.has(s) || awaiting.has(s)) || Object.keys(store.flow.pend || {}).length > 0 || Object.keys(store.flow.paused || {}).length > 0 }));
+        const paused = Object.entries(store.flow.paused || {}).map(([sid, text]) => ({ key: 'pause:' + sid + ':' + text, sid, text }));
+        for (const k of Object.keys(wd.reported || {})) if (k.startsWith('pause:') && !paused.some((p) => p.key === k)) delete wd.reported[k]; // a resumed flow can pause again
+        const limits = [...paused, ...(wd.limitQueue || []).splice(0)];
+        return { held: holdOn(), working: working_, deliveries, waits, flows, limits };
+      } });
+  }
 });
-
-
-// One place to follow a connected flow; final candidates are published only after work settles.
-store.watchRuns ||= {};
-for (const run of Object.values(store.watchRuns)) if (run.startedAt && !run.completedAt) run.interrupted = true;
-const watchDeliveries = new Map();
-let watchDialog = null, watchOutput = null, watchGroup = null;
-const watchRun = id => (store.watchRuns[id] ||= {});
-const watchIds = (G, id) => FlowWatch.members(G.flows, id);
-function watchDelivery(sid, delta) {
-  watchDeliveries.set(sid, Math.max(0, (watchDeliveries.get(sid) || 0) + delta));
-  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) watchRun(artId(c)).changedAt = Date.now();
-}
-function watchStop(sid) {
-  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) if (watchIds(G, artId(c)).includes(sid)) (watchRun(artId(c)).errors ||= {})[sid] = nameOf(sid) + ': stopped by you. Restart this step to continue.';
-  save();
-}
-function watchStart(sid) {
-  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
-    const id = artId(c); if (!watchIds(G, id).includes(sid)) continue;
-    const run = watchRun(id);
-    if (!run.startedAt || run.completedAt || run.interrupted || run.errors?.[sid]) store.watchRuns[id] = { startedAt: Date.now(), changedAt: Date.now(), errors: {}, receipts: {} };
-    else {
-      // Starting a new turn invalidates this chat's earlier receipt. Other
-      // connected chats may still hold receipts from the current flow.
-      if (run.receipts?.[sid]) {
-        delete run.receipts[sid];
-        const receipts = Object.values(run.receipts);
-        if (receipts.length) run.candidate = FlowWatch.combine(receipts); else delete run.candidate;
-      }
-      run.changedAt = Date.now(); delete run.interrupted; delete (run.errors ||= {})[sid];
-    }
-  }
-  save();
-}
-function watchMessage(m) {
-  if (m.from === 'user') watchStart(m.sessionId);
-  if (m.from !== 'system' || !m.failure) return;
-  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
-    const id = artId(c); if (watchIds(G, id).includes(m.sessionId)) { const r = watchRun(id); (r.errors ||= {})[m.sessionId] = m.text; r.changedAt = Date.now(); }
-  }
-  save();
-}
-function watchCandidate(G, o) {
-  let run = watchRun(o.to);
-  if (run.completedAt) run = store.watchRuns[o.to] = { startedAt: Date.now(), errors: {} };
-  run.startedAt ||= Date.now(); run.changedAt = Date.now();
-  (run.receipts ||= {})[o.src] = { src: nameOf(o.src), sid: o.src, text: String(o.text), at: Date.now() };
-  run.candidate = FlowWatch.combine(Object.values(run.receipts));
-  delete run.completedAt; save();
-}
-function watchState(G, id) {
-  const ids = watchIds(G, id), run = store.watchRuns[id];
-  const chats = ids.filter(k => G.sessionIds.includes(k));
-  const waitingIds = chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending')));
-  const agents = chats.map(sid => {
-    const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
-    const queued = !!(panes.get(sid)?.queue?.length || watchDeliveries.get(sid));
-    const paused = !!(store.flow.held || store.flow.paused?.[sid]);
-    const state = busy ? 'working' : failure ? 'failed' : waiting ? 'waiting' : paused ? 'paused' : queued ? 'queued' : 'idle';
-    const activity = busy ? liveStatus.get(sid) || 'Working' : failure || (waiting ? 'Waiting for your input' : paused ? 'Paused' : queued ? 'Queued for delivery' : 'Ready');
-    return { id: sid, name: nameOf(sid), state, activity };
-  });
-  const evidence = {
-    busy: chats.filter(k => working.has(k)).map(k => liveStatus.get(k) || nameOf(k)),
-    waiting: waitingIds.map(nameOf),
-    failures: Object.entries(run?.errors || {}).filter(([k]) => chats.includes(k)).map(([, text]) => text),
-    paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
-    queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
-    settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
-  };
-  const currentActivity = evidence.busy.length ? evidence.busy.join(', ') : evidence.waiting.length ? 'Waiting for your input: ' + evidence.waiting.join(', ') : evidence.failures.length ? 'Needs attention: ' + evidence.failures.join(', ') : evidence.queued ? 'Handing off queued work' : evidence.paused ? 'Flow paused' : evidence.settling ? 'Waiting for handoffs to settle' : 'No active work';
-  return { chats, agents, run, ...FlowWatch.status({ run, ...evidence }), snapshot: FlowWatch.snapshot({ run, chats, agents, currentActivity, ...evidence }) };
-}
-function watchTick() {
-  for (const G of store.groups) for (const c of G.cards.filter(c => c.type === 'outputs')) {
-    const id = artId(c); if (!store.watchRuns[id] || store.watchRuns[id].completedAt) continue;
-    const view = watchState(G, id), run = view.run;
-    if (view.state === 'completed' && !run.completedAt) {
-      run.completedAt = Date.now(); outAdd(id, run.candidate.src, run.candidate.text);
-      store.outRows[id][0].flowFinal = true; store.outRows[id][0].summary = FlowWatch.summary(run.candidate.text); save();
-      relayEmit('flow-finished', { gid: G.id, output: id, at: run.completedAt }); call('notify:flow', { sid: run.candidate.sid, text: FlowWatch.summary(run.candidate.text) }).catch(() => {});
-    }
-  }
-  paintFlowWatch();
-}
-function openFlowWatch(G = mg, output) {
-  if (!G) return;
-  watchDialog?.close(); watchGroup = G;
-  const choices = G.cards.filter(c => c.type === 'outputs');
-  watchOutput = output || (choices[0] && artId(choices[0]));
-  const d = watchDialog = el('dialog', 'flow-watch'); d.setAttribute('aria-label', 'Watch flow');
-  const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.onclick = () => d.close();
-  head.append(el('h2', '', 'Watch flow'), close); d.append(head, el('div', 'fw-body')); document.body.append(d);
-  d._watchUI = null;
-  d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
-}
-function makeWatchUI(dialog) {
-  const body = dialog.querySelector('.fw-body'), label = el('label', '', 'Flow output'), select = el('select'); label.append(select);
-  const status = el('section', 'fw-status'); status.dataset.state = 'idle'; status.setAttribute('role', 'status');
-  const statusTitle = el('b'), statusDetail = el('p'); status.append(statusTitle, statusDetail);
-  const steps = el('div', 'fw-steps'), empty = el('p');
-  const summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary'));
-  const result = el('section', 'fw-result'), full = el('div', 'ofx'); result.append(el('h3', '', 'Full result'), full);
-  const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
-  copy.type = vault.type = 'button';
-  copy.onclick = () => navigator.clipboard.writeText(dialog._watchText || '').then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
-  vault.onclick = e => saveOutToVault(e, watchGroup, { title: 'Finished flow result', text: dialog._watchText || '' });
-  actions.append(copy, vault); body.replaceChildren(label, status, steps, empty, summary, result, actions);
-  select.dataset.fwKey = 'output'; select.onchange = () => { watchOutput = select.value; paintFlowWatch(); };
-  return dialog._watchUI = { body, select, status, statusTitle, statusDetail, steps, empty, summary, summaryText: summary.querySelector('.fw-summary'), result, full, actions, stepNodes: new Map(), choicesKey: '', resultKey: '', snapshotKey: '' };
-}
-function paintFlowWatch() {
-  if (!watchDialog) return;
-  const G = watchGroup, ui = watchDialog._watchUI || makeWatchUI(watchDialog);
-  if (!store.groups.includes(G)) { ui.empty.textContent = 'This canvas is no longer available.'; ui.empty.hidden = false; ui.select.disabled = true; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
-  const choices = G.cards.filter(c => c.type === 'outputs');
-  if (!choices.some(c => artId(c) === watchOutput)) watchOutput = choices[0] ? artId(choices[0]) : null;
-  const choicesKey = JSON.stringify(choices.map(c => [artId(c), c.name]));
-  if (choicesKey !== ui.choicesKey) { ui.choicesKey = choicesKey; ui.select.replaceChildren(); for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); ui.select.append(opt); } }
-  ui.select.disabled = !choices.length; if (ui.select.value !== (watchOutput || '')) ui.select.value = watchOutput || '';
-  if (!choices.length) { ui.empty.textContent = 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.'; ui.empty.hidden = false; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
-  ui.empty.hidden = true;
-  const view = watchState(G, watchOutput);
-  const snapshotKey = JSON.stringify([watchOutput, choicesKey, view.snapshot]);
-  if (ui.snapshotKey === snapshotKey) return;
-  ui.snapshotKey = snapshotKey;
-  ui.status.dataset.state = view.state; ui.statusTitle.textContent = view.label; ui.statusDetail.textContent = view.detail;
-  const wanted = new Set(view.chats);
-  for (const [sid, node] of ui.stepNodes) if (!wanted.has(sid)) { node.remove(); ui.stepNodes.delete(sid); }
-  view.chats.forEach((sid, index) => {
-    let node = ui.stepNodes.get(sid);
-    if (!node) {
-      node = el('button', 'fw-step fw-agent'); node.type = 'button'; node.dataset.fwKey = 'step:' + sid;
-      node.append(el('div', 'fw-agent-heading'), el('div', 'fw-agent-activity'));
-      node.querySelector('.fw-agent-heading').append(el('span', 'fw-agent-name'), el('span', 'fw-agent-state'));
-      node.onclick = () => { watchDialog.close(); openSession(sid); }; ui.stepNodes.set(sid, node);
-    }
-    const agent = view.snapshot.agents.find(item => item.id === sid) || { name: nameOf(sid), state: 'idle', activity: 'Ready' };
-    node.dataset.state = agent.state;
-    const stateLabel = agent.state === 'working' ? 'Working' : agent.state === 'idle' ? 'Ready' : agent.state[0].toUpperCase() + agent.state.slice(1);
-    node.querySelector('.fw-agent-name').textContent = agent.name;
-    node.querySelector('.fw-agent-state').textContent = stateLabel;
-    node.querySelector('.fw-agent-activity').textContent = agent.activity;
-    node.setAttribute('aria-label', `${agent.name}. ${stateLabel}. ${agent.activity}. Open chat.`);
-    if (node.parentNode !== ui.steps || ui.steps.children[index] !== node) ui.steps.append(node);
-  });
-  const complete = view.state === 'completed' && !!view.run?.completedAt && !!view.run?.candidate;
-  ui.summary.hidden = ui.result.hidden = ui.actions.hidden = !complete; ui.empty.hidden = complete;
-  if (!complete) ui.empty.textContent = 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.';
-  if (complete) {
-    const text = String(view.run.candidate.text || ''), key = JSON.stringify([watchOutput, view.run.completedAt, view.run.candidate.at, text]);
-    ui.summaryText.textContent = FlowWatch.summary(text);
-    if (key !== ui.resultKey) { ui.resultKey = key; ui.full.replaceChildren(); md(ui.full, text); }
-    watchDialog._watchText = text;
-  }
-}
-const watchButton = icb('', 'branch', 'Watch flow', () => openFlowWatch()); watchButton.id = 'watch-flow'; watchButton.type = 'button'; watchButton.dataset.tip = 'Watch flow'; $('#rail').append(watchButton);
-setInterval(watchTick, 1000);

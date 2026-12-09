@@ -1,0 +1,37 @@
+[
+ {
+  "name": "last-line",
+  "text": "Which colour do you want?\n[ask-user]",
+  "ask": true
+ },
+ {
+  "name": "inline-last",
+  "text": "Which colour do you want? [ask-user]",
+  "ask": true
+ },
+ {
+  "name": "backticks",
+  "text": "Use the tag `[ask-user]` when you need an answer.\nDone.",
+  "ask": false
+ },
+ {
+  "name": "code-block",
+  "text": "Example:\n```\n[ask-user]\n```\nDone.",
+  "ask": false
+ },
+ {
+  "name": "middle",
+  "text": "I could [ask-user] here but I will not.\nShipping now.",
+  "ask": false
+ },
+ {
+  "name": "trailing-space",
+  "text": "Which colour?\n[ask-user]  \n",
+  "ask": true
+ },
+ {
+  "name": "none",
+  "text": "All finished.",
+  "ask": false
+ }
+]

@@ -1,7 +1,7 @@
 // Error handler (off by default): classify an error, spend a small hourly budget, take ONE cheap action, log everything.
 // Pure core (classify, budget, decide) is Node-testable; init(host) wires events, the log and the chat calls.
 const RelayErrors = (() => {
-  const HOUR = 36e5, FALLBACK = 15 * 60e3, PER_CHAT = 3, TOTAL = 20, KEEP = 200;
+  const REASKS = 2, HOUR = 36e5, FALLBACK = 15 * 60e3, PER_CHAT = 3, TOTAL = 20, KEEP = 200;
   const RULES = [['usage-cap', /usage limit|rate limit|quota|too many requests|\b429\b|resets? (at|in)/i], ['auth', /not logged in|unauthori[sz]ed|\b401\b|\b403\b|api key|please run .*login|authentication/i],
     ['install', /ENOENT|not recognized as|command not found|not installed|cannot find (the )?(cli|command)/i], ['proxy', /proxy|ECONNREFUSED.*(proxy|127\.0\.0\.1)|tunnel|certificate|self.signed/i],
     ['crash', /ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|network|connection (error|lost|closed)|exited with code|crash|terminated|overloaded|\b5\d\d\b/i]];
@@ -23,26 +23,28 @@ const RelayErrors = (() => {
     if (ev.hold) return { type, act: 'skip', why: 'held', retryable: true };
     if (type === 'auth' || type === 'install' || type === 'proxy') return { type, act: 'log' };
     if (ctx.done.has(key)) return { type, act: 'skip', why: 'already handled' };
-    if (!ctx.budget.allow(ev.sid, ctx.now)) return { type, act: 'skip', why: 'budget', retryable: true };
+    if (type !== 'route-missing' && !ctx.budget.allow(ev.sid, ctx.now)) return { type, act: 'skip', why: 'budget', retryable: true };
     ctx.done.add(key); ctx.budget.spend(ev.sid, ctx.now);
     if (ev.retried || type === 'other') return { type, act: 'handler' }; // a retry we started failed again: escalate
-    if (type === 'route-missing') return { type, act: 'reask' };
+    if (type === 'route-missing') { const asks = (ctx.asks ||= new Map()), n = asks.get(ev.sid) || 0; asks.set(ev.sid, n + 1); return { type, act: n < REASKS ? 'reask' : 'boss' }; } // re-ask the chat up to twice, then the boss decides
     if (type === 'usage-cap') return { type, act: 'retry-at', when: resetAt(ev.text, ctx.now) || ctx.now + FALLBACK };
     return { type, act: 'retry' };
   }
   const reaskText = (flows) => 'Your last answer had no valid arrow decision. Reply with ONLY the @route line(s), no other text. Choices: ' + flows.map((f) => `${f.id}${f.condition ? ' (' + f.condition + ')' : ''}`).join('; ') + '; or @route none.';
+  const bossText = (sid, name, flows) => 'Chat ' + sid + (name ? ' (' + name + ')' : '') + ' finished but gave no valid arrow decision after two re-asks. Decide for it. Reply with ONLY this line: @route-for ' + sid + ' <arrow id or none>. Choices: ' + flows.map((f) => `${f.id}${f.condition ? ' (' + f.condition + ')' : ''}`).join('; ') + '; or none.';
   // ---- host wiring ----
-  let host, timers = new Map(); const B = budget(), done = new Set(), retried = new Set(), errAt = new Map();
+  let host, timers = new Map(); const B = budget(), asks = new Map(), done = new Set(), retried = new Set(), errAt = new Map();
   function push(gid, e) { const L = (host.log(gid) || []); L.push({ ...e, t: host.now() }); while (L.length > KEEP) L.shift(); host.setLog(gid, L); host.changed?.(gid); }
   async function handle(gid, ev, manual) {
-    if (!host.enabled() && !manual) return;
+    if (!host.enabled() && !manual && ev.kind !== 'route-missing') return; // a missing route stalls the flow, so its repair runs even with the handler off
     errAt.set(ev.sid, host.now());
-    const ctx = { budget: B, done, now: host.now() }, d = decide({ ...ev, self: ev.sid === host.handlerSid(gid), hold: host.held(gid) && !manual, stopped: host.stopped(ev.sid), retried: retried.has(ev.sid) }, manual ? { ...ctx, done: new Set() } : ctx);
+    const ctx = { budget: B, done, asks, now: host.now() }, d = decide({ ...ev, self: ev.sid === host.handlerSid(gid), hold: host.held(gid) && !manual, stopped: host.stopped(ev.sid), retried: retried.has(ev.sid) }, manual ? { ...ctx, done: new Set() } : ctx);
     try {
       push(gid, { sid: ev.sid, at: ev.at, kind: ev.kind, type: d.type, act: d.act, why: d.why, text: String(ev.text || '').slice(0, 300), retryable: d.retryable });
       if (d.act === 'retry') { retried.add(ev.sid); await host.retry(ev.sid); }
       else if (d.act === 'retry-at') { clearTimeout(timers.get(ev.sid)); retried.add(ev.sid); timers.set(ev.sid, setTimeout(() => { timers.delete(ev.sid); if (!host.enabled() || host.stopped(ev.sid) || host.held(gid)) return; host.retry(ev.sid).catch(() => {}); }, Math.max(0, d.when - host.now()))); }
-      else if (d.act === 'reask') await host.send(ev.sid, reaskText(host.flowsFrom(gid, ev.sid)));
+      else if (d.act === 'reask') { host.stall?.({ sid: ev.sid, kind: 'route', action: 'retry', tries: asks.get(ev.sid) }); await host.send(ev.sid, reaskText(host.flowsFrom(gid, ev.sid))); }
+      else if (d.act === 'boss') { const b = host.boss?.(gid) || host.handlerSid(gid); if (b) { host.stall?.({ sid: ev.sid, kind: 'route', action: 'boss' }); await host.send(b, bossText(ev.sid, host.name?.(ev.sid), host.flowsFrom(gid, ev.sid))); push(gid, { sid: ev.sid, at: ev.at, kind: ev.kind, type: d.type, act: 'boss-asked', text: 'Asked the boss to pick the route' }); } else { host.stall?.({ sid: ev.sid, kind: 'route', action: 'auto-none', raw: 'No boss to decide the route' }); push(gid, { sid: ev.sid, at: ev.at, type: d.type, act: 'failed', text: 'No boss to decide the route' }); } }
       else if (d.act === 'handler') { const h = host.handlerSid(gid); if (h) await host.send(h, `Chat ${ev.sid} failed (${d.type}). Diagnose and suggest one fix:
 \n${String(ev.text || '').slice(0, 1500)}`); }
     } catch (e) { try { push(gid, { sid: ev.sid, at: ev.at, type: d.type, act: 'failed', text: e.message }); } catch {} }
@@ -72,8 +74,8 @@ const RelayErrors = (() => {
     const log = (text) => { if (!host.enabled()) return; const gid = window.RelayExt?.group?.()?.id; if (gid) { try { push(gid, { type: 'renderer', act: 'log', text: String(text).slice(0, 300) }); } catch {} } };
     addEventListener('error', (e) => log(e.message)); addEventListener('unhandledrejection', (e) => log(e.reason?.message || e.reason));
   }
-  function init(h) { host = h; if (typeof document !== 'undefined') { window.RelayExt?.panel('errlog', 'Errors', 380, 360, fillCard, 'What the error handler saw and did: each failure, the one action it took or why it skipped, a Retry now button for held ones, and the hourly limit per chat.'); rendererErrors(); } h.on('route-missing', (d) => handle(d.gid, { sid: d.sid, at: d.at, kind: 'route-missing' })); h.on('chat-error', (d) => handle(d.gid, d)); h.on('user-message', (d) => cancel(d.sid)); h.on('turn-done', (d) => { if (host.now() - (errAt.get(d.sid) || 0) > 3000) retried.delete(d.sid); }); } // turn-done fires for every turn; one that follows an error within 3s is the failed turn itself
-  return { lift: (v) => B.lift(v), classify, budget, decide, resetAt, reaskText, init, handle, B, KEEP };
+  function init(h) { host = h; if (typeof document !== 'undefined') { window.RelayExt?.panel('errlog', 'Errors', 380, 360, fillCard, 'What the error handler saw and did: each failure, the one action it took or why it skipped, a Retry now button for held ones, and the hourly limit per chat.'); rendererErrors(); } h.on('route-missing', (d) => handle(d.gid, { sid: d.sid, at: d.at, kind: 'route-missing' })); h.on('chat-error', (d) => handle(d.gid, d)); h.on('user-message', (d) => cancel(d.sid)); h.on('route-ok', (d) => asks.delete(d.sid)); h.on('turn-done', (d) => { if (host.now() - (errAt.get(d.sid) || 0) > 3000) retried.delete(d.sid); }); } // turn-done fires for every turn; one that follows an error within 3s is the failed turn itself
+  return { lift: (v) => B.lift(v), classify, budget, decide, resetAt, reaskText, bossText, init, handle, B, KEEP };
 })();
 if (typeof module !== 'undefined') module.exports = RelayErrors;
 if (typeof window !== 'undefined') window.RelayErrors = RelayErrors;
