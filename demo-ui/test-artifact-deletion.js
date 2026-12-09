@@ -24,7 +24,7 @@ const until = async expression => { for (let i = 0; i < 100; i++) { if (await ev
   assert(await ev("!!cards.get('f:remove.txt').root.querySelector('[aria-label=\"Delete remove.txt from Relay\"]')"), 'Artifacts board exposes accessible Delete');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await ev("fit();cards.get('f:remove.txt').root.querySelector('[aria-label^=Delete]').focus()"); await sleep(300);
-  const dir = path.join(root, '.relay', 'artifacts'); fs.mkdirSync(dir, { recursive: true });
+  const dir = path.join(os.tmpdir(), 'relay-check-shots'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'artifact-deletion-preview.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });

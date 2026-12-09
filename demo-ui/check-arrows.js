@@ -1,7 +1,7 @@
 // Focused canvas arrow/activity checks. Uses isolated data and no AI provider calls.
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-arrows-')), project = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-arrow-project-'));
-const port = 9493, artifacts = 'C:/Users/mmmul/Desktop/jarvis/.relay/artifacts';
+const port = 9493, artifacts = require('path').join(require('os').tmpdir(), 'relay-check-shots');
 const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { stdio: 'ignore', env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, seq = 0; const pending = new Map();
