@@ -1133,7 +1133,7 @@ function reconcile() { // panes on screen == mounted group's sessions
   drawLinks(); updRail();
 }
 function showEmpty() {
-  const e = $('#empty'), none = !tree.projects.length; e.hidden = !none && (panes.size + cards.size > 0 || $('#canvas').hidden);
+  const e = $('#empty'), none = !tree.projects.length; e.hidden = $('#canvas').hidden || (!none && panes.size + cards.size > 0); // only the active canvas view shows it, never over Settings, Artifacts, the Vault or a dialog's page
   $('#emptyt').textContent = none ? 'Open a folder to start' : mg ? (mg.auto ? 'No artifacts yet. Preview URLs and files edited in chats show up here.' : 'This canvas is empty. Right-click it to start a chat or add an existing one.') : 'Pick a canvas or artifact from the sidebar.';
   $('#emptyb').hidden = !none;
   const ea = $('#emptyacts'); ea.hidden = none || !mg || mg.auto; if (!ea.hidden && !ea.children.length) {
