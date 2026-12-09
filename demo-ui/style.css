@@ -570,3 +570,10 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 /* chat formatting: code and table cells keep words whole; tables never collapse */
 .tx td,.tx th{overflow-wrap:normal;word-break:normal;min-width:6ch}.tx table{min-width:min(100%,320px)}
 .cb .code,.tx pre{overflow-wrap:normal;word-break:normal;white-space:pre}
+.pi .ph{margin-left:auto;font:11px var(--mono);color:var(--mute);border:1px solid var(--edge);border-radius:var(--r-sm);padding:1px 6px}
+/* F8: top bar at narrow widths: breadcrumb hides, tabs scroll instead of being cut off */
+@media (max-width:1400px){#crumb{display:none}}
+#tabs{overflow-x:auto;scrollbar-width:none}#tabs::-webkit-scrollbar{display:none}
+/* F30: sidebar targets are at least 24px */
+#side button,#side .row,#side .row .main,#side .ico.sm{min-height:24px}#side .ico.sm{min-width:24px}
+.stitem b{min-width:6ch;overflow:hidden;text-overflow:ellipsis}

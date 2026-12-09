@@ -2328,6 +2328,7 @@ function arrange() {
 
 // ---------- top bar ----------
 $('#tog').onclick = () => { store.sideHidden = !store.sideHidden; save(); $('#side').hidden = store.sideHidden; };
+{ const narrow = matchMedia('(max-width: 760px)'), fold = () => { if (narrow.matches && !store.sideHidden) $('#tog').click(); }; narrow.addEventListener?.('change', fold); setTimeout(fold, 0); } // folds itself below 760 px
 $('#addproj').onclick = addProject; $('#emptyb').onclick = addProject;
 $('#newtab').onclick = async () => {
   const cur = store.tabs.find((t) => t.id === store.active); let pid = (cur && tabProject(cur))?.id || tree.projects[0]?.id;
@@ -2548,7 +2549,7 @@ async function secAgents(box) {
   const load = async () => { agents = (await call('agents:list')) || []; renderList(); };
   function renderList() {
     list.replaceChildren(); const nb = el('button', 'btn sm', 'New agent'); nb.id = 'agentnew'; nb.onclick = () => edit(null); list.append(nb);
-    for (const a of agents) { const b = el('button', 'stitem' + (a.name === cur ? ' on' : '')); b.append(el('b', '', a.name), el('small', '', a.model || 'inherit')); b.onclick = () => edit(a); list.append(b); }
+    for (const a of agents) { const b = el('button', 'stitem' + (a.name === cur ? ' on' : '')); const nm = el('b', '', a.name), md = el('small', '', a.model || 'inherit'); nm.title = a.name; b.title = a.name; md.title = (a.model && a.model !== 'inherit') ? 'Runs on ' + a.model : 'inherit: runs on the same model as the chat that uses it'; b.append(nm, md); b.onclick = () => edit(a); list.append(b); }
     if (!agents.length) list.append(el('p', 'dim stnone', 'No agents yet.'));
   }
   function edit(a) {
@@ -2656,9 +2657,9 @@ function toast(sid) {
 const pal = { root: null, inp: null, list: null, src: [], hits: [], items: [], sel: 0, tok: 0, t: 0, prev: null };
 const fz = (q, s) => { s = s.toLowerCase(); const i = s.indexOf(q); if (i >= 0) return i; let j = 0, f = -1; for (let k = 0; k < s.length && j < q.length; k++) if (s[k] === q[j]) { if (f < 0) f = k; j++; } return j === q.length ? 1000 + f : -1; }; // substring first, then subsequence
 function palSource() {
-  const out = [], add = (label, kind, run) => out.push({ label, kind, run }), cur = mg && !mg.auto ? mg : null, pid = mg?.projectId || tree.projects[0]?.id, pn = (id) => proj(id)?.name || '';
+  const out = [], add = (label, kind, run, hint) => out.push({ label, kind, run, hint }), cur = mg && !mg.auto ? mg : null, pid = mg?.projectId || tree.projects[0]?.id, pn = (id) => proj(id)?.name || '';
   if (pid) add('New chat in current group', 'Action', () => newChat(pid, cur));
-  add('New project', 'Action', addProject); add('Toggle sidebar', 'Action', () => $('#tog').click()); add('Fit canvas', 'Action', () => mg && smooth(fit)); if (mg) for (const [k, n] of VMODES) add('View: ' + n, 'View', () => setViewMode(k));
+  add('New project', 'Action', addProject); add('Toggle sidebar', 'Action', () => $('#tog').click(), 'Ctrl+\\'); add('Fit canvas', 'Action', () => mg && smooth(fit)); if (mg) for (const [k, n] of VMODES) add('View: ' + n, 'View', () => setViewMode(k));
   for (const t of store.tabs) add(tabTitle(t), 'Open tab', () => activate(t.id));
   for (const p of tree.projects) { const g = store.groups.find((x) => x.projectId === p.id && !x.auto); if (g) add(p.name, 'Project', () => openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id })); }
   for (const g of store.groups) if (!g.auto && proj(g.projectId)) add(g.name, 'Group · ' + pn(g.projectId), () => openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }));
@@ -2673,24 +2674,26 @@ function palSource() {
     add('Paste copied chats', K[0], () => navigator.clipboard?.readText().then((t) => pasteFlow(t, c), () => toastMsg("Couldn't read the clipboard")));
     add('Select all', K[1], () => setSel(allSel())); add('Frame selection', K[1], () => frameSel(mg)); add('Copy selection', K[1], copySel); add('Duplicate selection', K[1], dupSel);
     add('Connect selection in a chain', K[1], chainSel); add('Align selection in a row', K[1], alignRow); add('Remove selection from canvas', K[1], removeSel);
-    add('Undo', K[2], () => step(false)); add('Redo', K[2], () => step(true)); add('Auto-arrange', K[2], arrange); add('Show shortcuts', K[2], () => $('#rail [data-act="help"]')?.click());
+    add('Undo', K[2], () => step(false), 'Ctrl+Z'); add('Redo', K[2], () => step(true), 'Ctrl+Shift+Z'); add('Auto-arrange', K[2], arrange); add('Show shortcuts', K[2], () => $('#rail [data-act="help"]')?.click());
   }
   add('Usage', 'Page', () => openTab({ id: 'usage', kind: 'usage' }));
   add('Settings', 'Page', () => openSettings()); for (const [id, n] of SECS) add('Settings: ' + n, 'Page', () => openSettings(id));
   return out;
 }
+const palKey = (x) => x.kind + '|' + x.label, palUse = (x) => (store.palUse || {})[palKey(x)] || 0;
 function palRender() {
-  const q = pal.inp.value.trim().toLowerCase(), base = q ? pal.src.map((x) => [fz(q, x.label), x]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0]).map((x) => x[1]) : pal.src;
+  const q = pal.inp.value.trim().toLowerCase(), recent = store.palRecent || [], rank = (x) => { const i = recent.indexOf(palKey(x)); return i < 0 ? 99 : i; };
+  const base = q ? pal.src.map((x) => [fz(q, x.label), x]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || palUse(b[1]) - palUse(a[1])).map((x) => x[1]) : pal.src.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || palUse(b[0]) - palUse(a[0]) || a[1] - b[1]).map((x) => x[0]);
   pal.items = [...base.slice(0, 40), ...(q.length >= 3 ? pal.hits : [])]; pal.sel = Math.min(pal.sel, Math.max(0, pal.items.length - 1)); pal.list.replaceChildren();
   if (!pal.items.length) pal.list.append(el('div', 'pnone', 'No results'));
   pal.items.forEach((x, i) => {
-    const b = el('button', 'pi'); b.setAttribute('role', 'option'); b.id = 'pi' + i; b.tabIndex = -1; b.append(el('span', 'pl', x.label), el('small', 'pk', x.kind)); if (x.snip) b.append(el('span', 'ps', x.snip));
+    const b = el('button', 'pi'); b.setAttribute('role', 'option'); b.id = 'pi' + i; b.tabIndex = -1; b.append(el('span', 'pl', x.label), el('small', 'pk', (!q && rank(x) < 99 ? 'Recent · ' : '') + x.kind)); if (x.hint) b.append(el('kbd', 'ph', x.hint)); if (x.snip) b.append(el('span', 'ps', x.snip));
     b.onmousemove = () => pal.sel !== i && palSel(i); b.onclick = () => palRun(i); pal.list.append(b);
   });
   palSel(pal.sel);
 }
 function palSel(i) { pal.sel = i; [...pal.list.children].forEach((b, k) => { if (!b.id) return; b.classList.toggle('on', k === i); b.setAttribute('aria-selected', k === i); if (k === i) { b.scrollIntoView({ block: 'nearest' }); pal.inp.setAttribute('aria-activedescendant', b.id); } }); }
-function palRun(i) { const x = pal.items[i]; if (!x) return; palClose(false); x.run(); }
+function palRun(i) { const x = pal.items[i]; if (!x) return; const k = palKey(x); (store.palUse ||= {})[k] = palUse(x) + 1; store.palRecent = [k, ...(store.palRecent || []).filter((r) => r !== k)].slice(0, 5); save(); palClose(false); x.run(); }
 function palClose(restore = true) { if (!pal.root || pal.root.hidden) return; pal.root.hidden = true; pal.tok++; clearTimeout(pal.t); if (restore && pal.prev?.isConnected) pal.prev.focus(); }
 function palOpen() {
   if (!pal.root) {
@@ -2714,6 +2717,7 @@ function palOpen() {
   if (!pal.root.hidden) return palClose();
   pal.prev = document.activeElement; pal.src = palSource(); pal.hits = []; pal.sel = 0; pal.inp.value = ''; pal.root.hidden = false; palRender(); pal.inp.focus();
 }
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === '\\' && !e.target.closest?.('#pal')) { e.preventDefault(); $('#tog').click(); } }, true);
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
