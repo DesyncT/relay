@@ -1,7 +1,7 @@
 {
   "name": "relay",
   "productName": "Relay",
-  "version": "0.1.100",
+  "version": "0.2.0",
   "description": "A canvas for AI coding agents, reusable skills, and coordinated workflows.",
   "author": "DesyncT",
   "license": "MIT",

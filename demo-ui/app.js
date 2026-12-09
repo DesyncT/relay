@@ -2881,6 +2881,7 @@ function openFlowWatch(G = mg, output) {
   watchOutput = output || (choices[0] && artId(choices[0]));
   const d = watchDialog = el('dialog', 'flow-watch'); d.setAttribute('aria-label', 'Watch flow');
   const head = el('header', 'fw-head'), close = el('button', 'btn', 'Close'); close.type = 'button'; close.onclick = () => d.close();
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
   head.append(el('h2', '', 'Watch flow'), close); d.append(head, el('div', 'fw-body')); document.body.append(d);
   d._watchUI = null;
   d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
