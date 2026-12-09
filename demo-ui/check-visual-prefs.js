@@ -32,8 +32,8 @@ const reset = (opt) => ev(`document.querySelector('#vpbox [data-vp=${opt}]').clo
   assert.deepStrictEqual(JSON.parse(await snap()), base, 'after Reset on every option the app looks exactly like the default');
   assert.strictEqual(await ev("localStorage.getItem('relay.visual')"), null, 'resetting everything stores nothing');
   await ev("document.querySelector('#links .flow:not(.tmp)').classList.add('link-off')"); assert.strictEqual(await flow('opacity'), '0.35', 'link-off is faded'); assert.notStrictEqual(await flow('strokeDasharray'), 'none', 'link-off is dashed');
-  await ev("(()=>{const f=document.querySelector('#links .flow:not(.tmp)');f.classList.remove('link-off');f.classList.add('link-capped')})()"); const capped = await flow('stroke');
-  await pick('arrow', 'ok'); assert.strictEqual(await flow('stroke'), capped, 'a capped arrow keeps the warning colour even with a custom arrow colour'); await reset('arrow');
+  await ev("(()=>{const f=document.querySelector('#links .flow:not(.tmp)');f.classList.remove('link-off');f.classList.add('link-capped')})()"); await sleep(500); const capped = await flow('stroke'); // stroke has a colour transition
+  await pick('arrow', 'ok'); await sleep(500); assert.strictEqual(await flow('stroke'), capped, 'a capped arrow keeps the warning colour even with a custom arrow colour'); await reset('arrow');
   await ev("document.querySelector('#links .flow:not(.tmp)').classList.remove('link-capped')");
   await pick('arrow', 'accent'); await pick('bg', 'grid'); await pick('density', 'compact');
   await cdp('Page.reload'); await until("!!document.querySelector('#links')", 'reload'); await sleep(300); await inject();

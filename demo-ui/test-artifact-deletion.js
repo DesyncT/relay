@@ -6,7 +6,7 @@ const project = path.join(data, 'project'); fs.mkdirSync(project);
 fs.writeFileSync(path.join(project, 'remove.txt'), 'Keep this original file.');
 fs.writeFileSync(path.join(project, 'keep.txt'), 'Unaffected artifact.');
 const port = 9489, sleep = ms => new Promise(r => setTimeout(r, ms));
-const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`], { stdio: 'ignore', windowsHide: true, env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
+const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 let ws, seq = 0; const pending = new Map();
 const cdp = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, [resolve, reject]); ws.send(JSON.stringify({ id, method, params })); });
 const ev = async expression => { const r = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || 'Evaluation failed'); return r.result.value; };

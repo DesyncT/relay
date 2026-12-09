@@ -24,7 +24,7 @@ const key = (k, code) => cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key
 
   await ev("document.querySelector('#gear').click()");await until("!!document.querySelector('#update-card button')");
   assert(await ev("document.querySelector('#update-card button').disabled"),'dev install/check is disabled');
-  assert.match(await ev("document.querySelector('#update-card').textContent"),/0\.1\.95/);
+  assert.match(await ev("document.querySelector('#update-card').textContent"),new RegExp(require('../package.json').version.split('.').join('\\.')));
   await ev("window.actions=[];window.realCall=call;call=async(ch,...args)=>ch==='update:check'?(actions.push(ch),{current:'0.1.95',packaged:true,state:'downloading',version:'0.1.96',percent:30}):ch==='update:install'?(actions.push(ch),true):realCall(ch,...args);updateState={current:'0.1.95',packaged:true,state:'none'};paintUpdates()");
   await ev("document.querySelector('#update-card button').click()");await until("updateState.state==='downloading'");
   assert.strictEqual(await ev("document.querySelector('#update-card progress').value"),30);

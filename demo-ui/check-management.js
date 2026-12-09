@@ -46,6 +46,7 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
  await ev("window.originalCall=call;window.deliveries=[];call=(ch,...a)=>ch==='chat:send'?(deliveries.push(a),Promise.resolve(true)):originalCall(ch,...a);window.factoryFlows=mg.flows;window.dev=tree.sessions.find(s=>s.title==='senior dev').id;window.r1=tree.sessions.find(s=>s.title==='reviewer1').id;window.r2=tree.sessions.find(s=>s.title==='reviewer2').id;window.out=mg.flows.find(f=>f.gate.stage==='second-pass').to;window.mark=stage=>'\\n@route '+mg.flows.find(f=>f.gate.stage===stage).id");
  await ev("route(mg,r2,20,'Premature'+mark('second-pass'));route(mg,dev,21,'Implementation');route(mg,r1,22,'Fix null inputs'+mark('first-fail'));route(mg,dev,23,'Fixed');route(mg,r1,24,'Approved'+mark('first-pass'));route(mg,r2,25,'Fix race'+mark('second-fail'));route(mg,r2,26,'Premature'+mark('second-pass'));route(mg,dev,27,'Fixed race');route(mg,r1,28,'Approved'+mark('first-pass'));route(mg,r2,29,'Both approved'+mark('second-pass'))");
  assert.deepStrictEqual(await ev('deliveries.map(x=>x[0])'),await ev('[r1,dev,r1,r2,dev,r1,r2]'));
+ await ev("watchRun(out).changedAt=Date.now()-4000;watchTick()"); // FlowWatch publishes the final result only once the flow settles
  assert.strictEqual(await ev('store.outRows[out].length'),1);
  assert(await ev("deliveries.find(x=>x[0]===dev)[1].includes('Fix null inputs')"));
  await ev('call=originalCall;save()');

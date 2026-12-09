@@ -19,7 +19,7 @@ const plain = (k, code, text, modifiers = 0) => cdp('Input.dispatchKeyEvent', { 
   await until("!!document.querySelector('#emptyb')&&!document.querySelector('#emptyb').hidden");
   await ev("document.querySelector('#emptyb').click()"); await until('panes.size===1');
   await ev(`(()=>{window.a=[...panes.keys()][0];window.o=addOutputs(mg,900,40);addFlow(mg,a,o);mg.flows[0].condition='when done';window.fid=String(mg.flows[0].id);
-    window.got=[];window.outAdd=(to,n,t)=>got.push(t);const orig=call;call=(ch,...r)=>ch==='chat:history'?Promise.resolve(window.H1):orig(ch,...r);})()`);
+    window.got=[];window.watchCandidate=(G,o)=>got.push(o.text);const orig=call;call=(ch,...r)=>ch==='chat:history'?Promise.resolve(window.H1):orig(ch,...r);})()`);
   const run = async (hist) => { await ev('got.length=0;window.H1=' + JSON.stringify(hist)); await ev('wstart.delete(a);onTurnDone(a)'); await sleep(400); return ev('got.slice()'); };
   const T = Date.now();
   let r = await run([{ from: 'agent', at: T - 5, text: 'The full answer.\n@route ' + 'X' }]);
