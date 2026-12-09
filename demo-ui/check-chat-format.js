@@ -38,5 +38,8 @@ const plain = (k, code, text, modifiers = 0) => cdp('Input.dispatchKeyEvent', { 
   assert.deepStrictEqual(r.btns, ['Open', 'Show in folder', 'Copy']);
   assert.strictEqual(r.noChipOff, 0, 'text outside agent messages unchanged');
   assert.strictEqual(r.links, 1, 'url stays a link');
+  // F11: code and table cells keep words whole, tables keep a minimum width
+  const css = await ev(`(()=>{const m=md=>md;const d=document.createElement('div');d.className='tx';document.body.append(d);const t=document.createElement('table');t.innerHTML='<tbody><tr><td>cell</td></tr></tbody>';d.append(t);const p=document.createElement('pre');p.className='code';const w=document.createElement('div');w.className='cb';w.append(p);d.append(w);const td=getComputedStyle(t.querySelector('td')),pr=getComputedStyle(p);const r={tdBreak:td.wordBreak,tdMin:td.minWidth,preBreak:pr.wordBreak,preWs:pr.whiteSpace};d.remove();return r})()`);
+  assert.deepStrictEqual([css.tdBreak, css.preBreak, css.preWs], ['normal', 'normal', 'pre'], 'no mid-word breaks in cells or code'); assert.notStrictEqual(css.tdMin, '0px', 'cells have a minimum width');
   console.log('check-chat-format ok'); app.kill(); process.exit(0);
 })().catch(e => { console.error(e); app.kill(); process.exit(1); });

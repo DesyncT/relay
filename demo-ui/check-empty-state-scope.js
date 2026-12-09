@@ -30,6 +30,7 @@ const plain = (k, code, text, modifiers = 0) => cdp('Input.dispatchKeyEvent', { 
   await ev("document.querySelector('#emptyb').click()"); await until('tree.projects.length===1');
   await ev("openVault(tree.projects[0].id)"); await until("!!document.querySelector('.vaultview')"); await ev("showEmpty()");
   assert.strictEqual(await shown(), false, 'hidden over the Vault');
+  assert.strictEqual(await ev("[...document.querySelectorAll('#tabs .tab, #top .tab')].some(t=>t.textContent.trim()==='Vault')"), true, 'F34: the Vault tab is titled Vault');
   await ev("const g=store.groups.find(g=>g.auto);openTab({id:'g:'+g.id,kind:'group',gid:g.id})"); await sleep(300);
   assert.doesNotMatch(await ev("document.querySelector('#emptyt').textContent"), /Open a folder/, 'Artifacts board has its own text');
   console.log('check-empty-state-scope ok'); app.kill(); process.exit(0);

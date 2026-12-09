@@ -565,3 +565,8 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 .pchip code{background:none;padding:0}
 .pchip-b{font-size:11px;padding:1px 6px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer}
 .pchip-b:hover,.pchip-b:focus-visible{background:var(--hover);color:var(--text)}
+.swstate{font-size:11px;color:var(--mute);min-width:22px;margin-left:6px}
+.strlabel{font-weight:600;display:block}
+/* chat formatting: code and table cells keep words whole; tables never collapse */
+.tx td,.tx th{overflow-wrap:normal;word-break:normal;min-width:6ch}.tx table{min-width:min(100%,320px)}
+.cb .code,.tx pre{overflow-wrap:normal;word-break:normal;white-space:pre}

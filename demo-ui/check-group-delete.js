@@ -31,7 +31,11 @@ const plain = (k, code, text, modifiers = 0) => cdp('Input.dispatchKeyEvent', { 
     // confirm dialog option: unticked by default, passed to the callback
     const row=document.createElement('div');document.body.append(row);let got;confirmRow(row,'t','Go',(v)=>{got=v},'opt');
     const cb=document.querySelector('.confirm input[type=checkbox]');out.dlg={has:!!cb,def:cb.checked};cb.click();document.querySelector('.confirm .danger').click();out.dlg.got=got;
+    // F32: deleting a project's only group creates Main and keeps the chat
+    for(const x of store.groups.filter(x=>x.projectId===pid&&x!==G1&&!x.auto))deleteGroup(x,false);
+    const sid1=A;deleteGroup(G1,false);const mainG=store.groups.find(x=>x.projectId===pid&&!x.auto);out.only={name:mainG?.name,chat:!!mainG?.sessionIds.includes(sid1)};
     return out;})()`);
+  assert.deepStrictEqual(r.only, { name: 'Main', chat: true }, 'deleting the only group creates Main and keeps its chat');
   assert.deepStrictEqual(r.keep, { gone: true, chat: true, card: true, lay: true, flow: true, hidden: false }, 'artifacts kept by default and everything moved home');
   assert.deepStrictEqual(r.drop, { gone: true, chat: true, card: false, hidden: true }, 'ticked: artifacts deleted');
   assert.deepStrictEqual(r.dlg, { has: true, def: false, got: true }, 'option off by default');

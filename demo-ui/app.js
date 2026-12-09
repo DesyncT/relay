@@ -329,7 +329,7 @@ function newGroup(pid) {
 }
 // Deleting a group moves its chats, cards, arrows and frames to the project's home group. Artifacts (file/preview cards) stay unless alsoArts is set.
 function deleteGroup(g, alsoArts = false) {
-  const home = store.groups.find((x) => x !== g && x.projectId === g.projectId && !x.auto) || mkGroup(g.projectId, 'Group 1'), isArt = (c) => c.type === 'file' || c.type === 'preview';
+  const home = store.groups.find((x) => x !== g && x.projectId === g.projectId && !x.auto) || mkGroup(g.projectId, 'Main'), isArt = (c) => c.type === 'file' || c.type === 'preview';
   const have = new Set([...home.sessionIds, ...home.cards.map(artId)]), mv = [...g.sessionIds];
   for (const c of g.cards) if (alsoArts && isArt(c)) deleteArtifact(c, g.projectId); else if (!have.has(artId(c))) { home.cards.push(c); mv.push(artId(c)); }
   const rs = mv.map((k) => g.layout[k]).filter(Boolean), hr = [...have].map((k) => home.layout[k]).filter(Boolean);
@@ -461,7 +461,7 @@ function renderSide() {
       else if (!g.auto && g.sessionIds.some((sid) => unread.has(sid))) cb.append(el('span', 'wdot done', '')); // finished while you were elsewhere
       if (n) cb.append(el('small', 'kind', String(n)));
       cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); if (!g.fitted) { g.fitted = true; requestAnimationFrame(() => smooth(fit)); } }; // fit only the first time; after that keep the saved zoom and position
-      if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete group', () => confirmRow(c, `Delete group "${g.name}"? Its chats, cards and arrows move to another group. Nothing else is deleted.`, 'Delete group', (also) => deleteGroup(g, !!also), 'Also delete its artifacts (files and previews)')]]))); }
+      if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete group', () => confirmRow(c, `Delete group "${g.name}"? Its chats, cards and arrows move to another group (a new group called Main if this is the project's only one). Nothing else is deleted.`, 'Delete group', (also) => deleteGroup(g, !!also), 'Also delete its artifacts (files and previews)')]]))); }
       k.append(c);
     });
     if (gs.length < 2) vaultRow();
@@ -544,7 +544,7 @@ function tabTitle(t) {
   if (t.kind === 'group') return grp(t.gid)?.name || 'Group';
   if (t.kind === 'usage') return 'Usage';
   if (t.kind === 'settings') return 'Settings';
-  if (t.kind === 'vault') return (proj(t.pid)?.name || 'Project') + ' · Vault';
+  if (t.kind === 'vault') return tree.projects.length > 1 ? 'Vault · ' + (proj(t.pid)?.name || 'Project') : 'Vault';
   if (t.kind === 'file') return t.title || base(t.path);
   return t.title || t.url.replace(/^https?:\/\//, '');
 }
@@ -2360,6 +2360,15 @@ lightMQ.addEventListener('change', applyTheme); applyTheme(); // theme:native do
 function openSettings(sec) { openTab({ id: 'settings', kind: 'settings' }); if (sec) views.get('settings')?.show(sec); }
 $('#gear').onclick = () => openSettings();
 
+// Every Settings switch gets an accessible name and a visible On/Off word that follows aria-checked (also for switches that sections add later).
+function labelSwitches(root) {
+  const word = (sw) => { if (sw._st) sw._st.textContent = sw.getAttribute('aria-checked') === 'true' ? 'On' : 'Off'; };
+  for (const sw of root.querySelectorAll('[role=switch]')) {
+    if (!sw.getAttribute('aria-label') && !sw.getAttribute('aria-labelledby') && !sw.labels?.length) { const t = sw.closest('.stsetting, .stcard, .row')?.querySelector('label, .stname, h3, span'); if (t?.textContent.trim()) sw.setAttribute('aria-label', t.textContent.trim()); }
+    if (!sw._st) { sw._st = el('span', 'swstate'); sw.after(sw._st); new MutationObserver(() => word(sw)).observe(sw, { attributes: true, attributeFilter: ['aria-checked'] }); }
+    word(sw);
+  }
+}
 const stHead = (t, p) => { const h = el('div', 'sthead'); h.append(el('h2', '', t)); if (p) h.append(el('p', '', p)); return h; };
 const stField = (label, f) => { const l = el('label', 'stf'); l.append(el('span', '', label), f); return l; };
 
@@ -2448,10 +2457,10 @@ const PREFS = [ // [key, title, help, default]; saved on this device, applied im
   ['wheelZoom', 'Mouse wheel zooms', 'Scroll the wheel over empty canvas to zoom instead of pan. Ctrl + wheel always zooms.', false],
   ['artifacts', 'Create artifact cards on the canvas', 'Files and localhost previews a chat makes get their own card beside it. Off: nothing new is added.', true],
   ['doneToast', 'Notify when a chat finishes', 'Show a small notice you can click to jump to the chat.', true],
-  ['errorHandler', 'Error handler', 'Watches arrows for missing decisions and crashes and may start one retry or re-ask (paid). Off: nothing is watched and nothing is sent.', false],
+  ['errorHandler', 'Error handler', 'Adds a chat that logs stalled arrows and crashes and may start one paid retry. Off: Relay still re-asks a chat for a missing route and watches for stuck chats on its own.', false],
   ['confirmRemove', 'Confirm before removing a chat from the canvas', 'Removing only takes it off the canvas; the chat itself is kept.', false],
 ];
-function syncArt() { const b = document.querySelector('#rail .railsw'); if (!b) return; const on = !!pref('artifacts'); b.setAttribute('aria-checked', String(on)); b.title = 'Artifact cards on the canvas: ' + (on ? 'on' : 'off'); }
+function syncArt() { const b = document.querySelector('#rail .railsw'); if (!b) return; b.setAttribute('aria-label', 'Artifact cards on the canvas'); const on = !!pref('artifacts'); b.setAttribute('aria-checked', String(on)); b.title = 'Artifact cards on the canvas: ' + (on ? 'on' : 'off'); }
 const pref = (k) => (store.prefs && k in store.prefs ? store.prefs[k] : PREFS.find((p) => p[0] === k)?.[3]);
 syncArt();
 function secCanvas(box) {
@@ -2477,7 +2486,7 @@ async function secRules(box) {
     const sync = () => { const d = ta.value !== saved; dirty.hidden = !d; save.disabled = !d; if (d) ok.textContent = ''; };
     ta.oninput = sync;
     save.onclick = async () => { const val = ta.value; await call('rules:save', k, val); saved = val; sync(); ok.textContent = 'Saved'; setTimeout(() => (ok.textContent = ''), 1800); };
-    const p = el('p', 'stpath', v.path || ''); p.title = v.path || ''; t.append(el('b', '', RULE_NAMES[k] || k), p);
+    const p = el('p', 'stpath', v.path || ''); p.title = v.path || ''; const nm = el('label', 'strlabel', RULE_NAMES[k] || k); nm.htmlFor = ta.id; p.id = 'rule-path-' + k; ta.setAttribute('aria-describedby', p.id); t.append(nm, p);
     const acts = el('div', 'stacts'); acts.append(dirty, ok, save); head.append(t, acts); card.append(head, ta); box.append(card);
   }
 }
@@ -2627,7 +2636,7 @@ function buildSettings() {
     const load = async () => { const box = el('div', 'stbox'); box.dataset.sec = id; await fns[id](box); return box; };
     const box = await (id === 'general' ? (general ||= load()) : load());
     if (t !== tok) return null;
-    pane.replaceChildren(box); return box;
+    pane.replaceChildren(box); labelSwitches(box); new MutationObserver(() => labelSwitches(box)).observe(box, { childList: true, subtree: true }); return box;
   };
   for (const [id, n] of SECS) { const b = el('button', '', n); b.dataset.sec = id; b.onclick = () => v.show(id); nav.append(b); }
   window.RelaySettingsSearch?.mount({ root: v, nav, show: id => v.show(id) });
