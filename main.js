@@ -1012,7 +1012,7 @@ ipcMain.handle('cowork:undo', (_e, id) => {
   post(ch.sid, 'system', `Undid ${r.restored.length} file${r.restored.length === 1 ? '' : 's'} from ${ch.author}'s changes${r.skipped.length ? ` (kept ${r.skipped.length} you changed since: ${r.skipped.slice(0, 3).join(', ')})` : ''}.`, null, null, { muted: true });
   return r;
 });
-app.on('before-quit', () => { cowork.stop(); mobile?.stop(); mcpServer?.stop(); try { presence?.stop(); } catch {} }); // Discord: clear the status without blocking the other shutdown steps
+app.on('before-quit', () => { try { store.flushSync(); } catch {} cowork.stop(); mobile?.stop(); mcpServer?.stop(); try { presence?.stop(); } catch {} }); // Discord: clear the status without blocking the other shutdown steps
 
 // ---- Discord Rich Presence uses Relay's fixed application and repository. Off unless settings.discordOn. ----
 const { resolveRepoUrl } = require('./github-url');

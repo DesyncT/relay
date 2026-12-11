@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+const fsp = fs.promises;
 const ID = /^[\w-]+$/;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
@@ -56,11 +57,20 @@ function createSessions({ dataDir, send = () => {} }) {
     session.supercode ??= m.supercode ?? false;
     return session;
   };
+  // Session writes are debounced and async: a chat with thousands of messages is stringified at most once per DEBOUNCE, off the hot path.
+  // flushSync() runs on quit/exit so nothing is lost; delete/clear drop their pending write.
+  const DEBOUNCE = 500, dirty = new Set(); let timer = null, indexDirty = false, flushing = Promise.resolve();
+  const writeAsync = async (f, text) => { await fsp.mkdir(path.dirname(f), { recursive: true }); const tmp = `${f}.${process.pid}.tmp`; await fsp.writeFile(tmp, text); await fsp.rename(tmp, f); };
+  const take = () => { const ids = [...dirty].filter((id) => cache.has(id)), idx = indexDirty; dirty.clear(); indexDirty = false; clearTimeout(timer); timer = null; return { ids, idx }; };
+  const flush = () => { const { ids, idx } = take(); if (!ids.length && !idx) return flushing; const files = ids.map((id) => [sfile(id), JSON.stringify(cache.get(id))]), index_ = idx ? JSON.stringify(index) : null; flushing = flushing.then(async () => { try { for (const [f, t] of files) await writeAsync(f, t); if (index_) await writeAsync(INDEX, index_); } catch (e) { console.error('session save failed', e.message); } }); return flushing; };
+  const flushSync = () => { const { ids, idx } = take(); for (const id of ids) write(sfile(id), cache.get(id)); if (idx) saveIndex(); };
+  const later = () => { timer ||= setTimeout(flush, DEBOUNCE); };
+  process.on('exit', flushSync);
   const persist = (s) => {
     const m = meta(s.id);
     m.title = s.title; m.updated = s.updated; m.unread = !!s.unread; m.auto = !!s.auto; m.supercode = !!s.supercode;
     m.waitingQuestion = !!s.waitingQuestion;
-    write(sfile(s.id), s); saveIndex();
+    dirty.add(s.id); indexDirty = true; later();
   };
 
   const listProjects = () => projects.map((p) => ({ ...p }));
@@ -81,7 +91,7 @@ function createSessions({ dataDir, send = () => {} }) {
   }
   function removeProject(id) { // entry + its session jsons only; the folder on disk is never touched
     project(id);
-    for (const s of index.filter((x) => x.projectId === id)) { cache.delete(s.id); fs.rmSync(sfile(s.id), { force: true }); }
+    for (const s of index.filter((x) => x.projectId === id)) { cache.delete(s.id); dirty.delete(s.id); fs.rmSync(sfile(s.id), { force: true }); }
     index = index.filter((s) => s.projectId !== id);
     projects = projects.filter((p) => p.id !== id);
     if (active && !index.some((s) => s.id === active)) { active = null; write(ACTIVE, {}); }
@@ -121,7 +131,7 @@ function createSessions({ dataDir, send = () => {} }) {
   }
   function deleteSession(id) {
     const m = meta(id);
-    index = index.filter((s) => s.id !== id); cache.delete(id);
+    index = index.filter((s) => s.id !== id); cache.delete(id); dirty.delete(id);
     fs.rmSync(sfile(id), { force: true }); saveIndex();
     if (active === id) { active = listSessions(m.projectId)[0]?.id || null; write(ACTIVE, { id: active }); }
     emit('sessions', id);
@@ -189,7 +199,7 @@ function createSessions({ dataDir, send = () => {} }) {
     return s.id;
   }
 
-  return { listProjects, addProject, renameProject, removeProject, toggleProject, reorderProjects, reorderSessions, listSessions, createSession, renameSession, deleteSession, getSession, updateSession, clearSession, appendMessage, setActive, getActive, markRead, search, migrateLegacyChat };
+  return { listProjects, addProject, renameProject, removeProject, toggleProject, reorderProjects, reorderSessions, listSessions, createSession, renameSession, deleteSession, getSession, updateSession, clearSession, appendMessage, flush, flushSync, setActive, getActive, markRead, search, migrateLegacyChat };
 }
 
 function registerIpc(ipcMain, dialog, store) {

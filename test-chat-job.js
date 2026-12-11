@@ -8,7 +8,7 @@ try {
  const project = store.addProject(dir), chat = store.createSession(project.id);
  store.appendMessage(chat.id, {from:'user',text:'Original request',at:1});
  store.updateSession(chat.id, {bio:'Review accessibility.\nKeep user data.',title:'Accessibility reviewer'});
- store = createSessions({dataDir:dir});
+ store.flushSync(); store = createSessions({dataDir:dir});
  let saved = store.getSession(chat.id);
  assert.equal(saved.bio, 'Review accessibility.\nKeep user data.');
  assert.equal(saved.title, 'Accessibility reviewer');
@@ -25,7 +25,7 @@ try {
  assert.match(normalPrompt(store.getSession(chat.id),'codex',true), /Earlier saved chat instructions have been cleared/);
  store.updateSession(chat.id, {bio:'Keep this role'});
  store.clearSession(chat.id);
- assert.equal(createSessions({dataDir:dir}).getSession(chat.id).bio, 'Keep this role');
+ store.flushSync(); assert.equal(createSessions({dataDir:dir}).getSession(chat.id).bio, 'Keep this role');
  assert.equal(createSessions({dataDir:dir}).getSession(chat.id).title, 'Accessibility reviewer');
  console.log('Chat job persistence, preserved history, manual/conveyor prompts, resumed prompts, clearing instructions and clearing history passed');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }
