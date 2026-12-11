@@ -711,24 +711,6 @@ dialog h3{font-size:var(--fs-4);font-weight:600;letter-spacing:-.02em;margin-bot
 .stbox>.stcard,.stbox>.stsplit,.stbox>.stskills,.stcard{border-radius:var(--r-pane);background:var(--panel)}
 .stfoot{position:static}
 
-/* redesign: settings as an editorial page, not a stack of boxes */
-.stwrap{max-width:1040px}
-.stnav{width:212px;padding:36px 14px 24px;gap:1px}
-.stnav button{height:34px;border-radius:var(--r-ctl);padding:0 12px}
-.stnav button.on{background:var(--card)}
-.stpane{padding:36px 40px 72px}
-.stbox{max-width:680px}
-.sthead{margin-bottom:32px}
-.sthead h2{font-size:var(--fs-5);font-weight:600;margin:0 0 8px}
-.sthead p{font-size:var(--fs-4);line-height:1.5;max-width:56ch}
-.stgroup{background:none;border:0;border-radius:0;padding:0;margin-bottom:40px}
-.stgh{margin:0;padding:0 0 10px;font-size:var(--fs-4);font-weight:600;border-bottom:1px solid var(--line)}
-.stsetting{padding:18px 0}
-.stsetting .sthelp,.sthelp{color:var(--mute);line-height:1.5}
-.stbox select,.stbox input,.stta{border-radius:var(--r-ctl);background-color:var(--field)}
-.stfoot{position:sticky;bottom:0;padding:14px 0;background:linear-gradient(transparent,var(--bg) 40%)}
-.stcard{border-radius:var(--r-pane)}
-
 /* usage limits: collapsed one-line summary, smooth expand */
 #limits h2{margin:0;display:flex;align-items:center;gap:4px}
 .limtog{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 4px;border-radius:var(--r-sm);color:var(--mute);font-size:var(--fs-2);font-weight:500;text-align:left}
