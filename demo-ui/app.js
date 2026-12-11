@@ -532,11 +532,11 @@ $('#m-files').onclick = () => { store.sideMode = 'files'; save(); renderMode(); 
 const chatMenu = (s, r) => [['Rename', () => inlineRename(r, s.title, (v) => call('sessions:rename', s.id, v).then(refreshTree))], ['Delete chat…', () => confirmRow(r, `Permanently delete the chat "${s.title}"? Its whole message history is erased and cannot be restored.`, 'Delete chat', () => delSession(s))]];
 const winLabel = (w) => w.minutes ? (w.minutes % 1440 === 0 ? w.minutes / 1440 + 'd' : w.minutes % 60 === 0 ? w.minutes / 60 + 'h' : w.minutes + 'm') : (w.label || w.name || '');
 function renderLimits() {
-  const box = $('#lim'); box.replaceChildren(); let any = false;
+  const box = $('#lim'); box.replaceChildren(); let any = false, top1 = null;
   for (const [prov, q] of Object.entries(quota || {})) for (const w of q?.windows || []) {
     if (!Number.isFinite(w.used)) { if (w.tokens > 0) { any = true; box.append(el('div', 'meter', `${disp(prov)} ${winLabel(w)} · ${(w.tokens / 1e6).toFixed(1)}M tokens`)); } continue; }
     any = true;
-    const { used, reset, assumed } = limitWindow(prov, w, q?.at);
+    const { used, reset, assumed } = limitWindow(prov, w, q?.at); if (!top1 || used > top1.used) top1 = { used, name: `${disp(prov)} ${winLabel(w)}`.trim() };
     const m = el('div', 'meter' + (w.stale && !assumed ? ' dim' : '')), top = el('div'); top.append(el('span', '', `${disp(prov)} ${winLabel(w)}`.trim()), el('span', '', Math.round(used) + '%'));
     const bar = el('div', 'bar'), i = el('i', used > 85 ? 'hi' : ''); i.style.width = Math.min(100, used) + '%'; bar.append(i); m.append(top, bar);
     if (reset) { m.append(el('small', 'lreset', (assumed ? 'Assumed reset · next in ' : 'Resets in ') + (reset - Date.now() >= 172800000 ? `${Math.floor((reset - Date.now()) / 86400000)}d ${Math.floor((reset - Date.now()) % 86400000 / 3600000)}h` : leftStr(reset - Date.now())))); m.title = (assumed ? 'Window passed its reset time, so usage is assumed back at 0% until fresh data arrives. Next reset ' : 'Resets ') + new Date(reset).toLocaleString(); }
@@ -544,7 +544,11 @@ function renderLimits() {
   }
   for (const [p, until] of Object.entries(lim?.down || {})) if (until > Date.now()) { any = true; box.append(el('div', 'meter dim', `${disp(p)} paused until ${clock(until)}`)); }
   $('#limits').hidden = !any;
+  const sum = $('#limsum'); sum.replaceChildren(); if (top1) { const b = el('span', 'bar'), i = el('i', top1.used > 85 ? 'hi' : ''); i.style.width = Math.min(100, top1.used) + '%'; b.append(i); sum.append(b, el('span', 'pct', Math.round(top1.used) + '%')); sum.title = 'Highest: ' + top1.name; }
 }
+function setLimOpen(open) { $('#limits').classList.toggle('open', open); $('#limtog').setAttribute('aria-expanded', open); $('#limwrap').inert = !open; try { localStorage.setItem('relay.limOpen', open ? '1' : '0'); } catch {} }
+$('#limtog').onclick = () => setLimOpen(!$('#limits').classList.contains('open'));
+setLimOpen((() => { try { return localStorage.getItem('relay.limOpen') === '1'; } catch { return false; } })());
 let treeRefreshVersion = 0;
 async function refreshTree() {
   const version = ++treeRefreshVersion;

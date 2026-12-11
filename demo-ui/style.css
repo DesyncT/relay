@@ -728,6 +728,23 @@ dialog h3{font-size:var(--fs-4);font-weight:600;letter-spacing:-.02em;margin-bot
 .stgh{margin:0;padding:0 0 10px;font-size:var(--fs-4);font-weight:600;border-bottom:1px solid var(--line)}
 .stsetting{padding:18px 0}
 .stsetting .sthelp,.sthelp{color:var(--mute);line-height:1.5}
-.stbox select,.stbox input,.stta{border-radius:var(--r-ctl);background:var(--field)}
+.stbox select,.stbox input,.stta{border-radius:var(--r-ctl);background-color:var(--field)}
 .stfoot{position:sticky;bottom:0;padding:14px 0;background:linear-gradient(transparent,var(--bg) 40%)}
 .stcard{border-radius:var(--r-pane)}
+
+/* usage limits: collapsed one-line summary, smooth expand */
+#limits h2{margin:0;display:flex;align-items:center;gap:4px}
+.limtog{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 4px;border-radius:var(--r-sm);color:var(--mute);font-size:var(--fs-2);font-weight:500;text-align:left}
+.limtog:hover{color:var(--text)}
+.limtog .chev{width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform var(--t2) var(--ease);margin:0 2px 0 3px}
+#limits.open .limtog .chev{transform:rotate(45deg)}
+#limsum{margin-left:auto;display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;transition:opacity var(--t2) var(--ease)}
+#limsum .bar{width:44px;margin:0}#limsum .pct{min-width:28px;text-align:right}
+#limits.open #limsum{opacity:0}
+#limwrap{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--t2) var(--ease),opacity var(--t2) var(--ease);opacity:0}
+#limits.open #limwrap{grid-template-rows:1fr;opacity:1}
+#lim{min-height:0;overflow:hidden}
+#lim .meter{margin:6px 0 10px}
+@media(prefers-reduced-motion:reduce){#limwrap,.limtog .chev,#limsum{transition:none}}
+.limtog>span:nth-child(2){white-space:nowrap}
+.streset:disabled{display:none}
