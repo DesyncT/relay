@@ -874,3 +874,6 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 .pane.sel,.pane.focus,.pane:focus-within{box-shadow:var(--lift,0 6px 24px rgb(0 0 0/.35))!important}
 .pane.sel:not(.busy):not([data-session-state]),.pane.focus:not(.busy):not([data-session-state]){border-color:color-mix(in srgb,var(--text) 22%,var(--line))!important}
 .pane:focus-visible{outline:none!important}
+/* No coloured pane borders at all: state lives in the header dot only */
+.pane,.pane:is(.busy,.waiting,.err,.paused,.sel,.focus,:focus-within,[data-state],[data-session-state]){border-color:var(--line)!important;outline:none!important}
+.pane:is(.busy,.waiting,.err,.paused,[data-state],[data-session-state]):not(.sel):not(.focus):not(:focus-within){box-shadow:none!important}
