@@ -2147,7 +2147,13 @@ cv.addEventListener('pointerdown', (e) => { // drag empty canvas to pan (Space+d
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }, true);
 cv.addEventListener('wheel', (e) => {
-  if (!mg || cv.classList.contains('fs') || cv.classList.contains('tile') || e.target.closest('#rail,#mini,#help')) return;
+  if (!mg || e.target.closest('#rail,#mini,#help')) return;
+  if (cv.classList.contains('fs')) { // full screen: the wheel scrolls the open chat, never the canvas behind it
+    const own = e.target.closest('.log,.code,textarea,.orows,.otx,.ofx,.pnl'), strip = e.target.closest('.pane:not(.full),.card:not(.full)');
+    if (strip || (own && own.scrollHeight > own.clientHeight)) return;
+    e.preventDefault(); const log = (panes.get(fsId) || cards.get(fsId))?.root.querySelector('.log'); if (log) log.scrollTop += e.deltaY; return;
+  }
+  if (cv.classList.contains('tile')) return;
   if (e.ctrlKey) { e.preventDefault(); return zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }
   if (e.target.closest('.log,.code,textarea,.orows,.otx,.ofx,.pnl')) return; // let content scroll itself
   if (pref('wheelZoom') && !e.target.closest('.pane')) { e.preventDefault(); return zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }
