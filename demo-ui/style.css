@@ -857,3 +857,5 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 .pane[data-session-state="working"]{box-shadow:0 0 0 2px var(--activity-work)}
 .pane[data-session-state="waiting"]{box-shadow:0 0 0 2px var(--activity-wait)}
 .pane[data-session-state="error"]{box-shadow:0 0 0 2px var(--activity-error)}
+
+.log>div{content-visibility:auto;contain-intrinsic-size:auto 90px}.log>.earlier{content-visibility:visible;align-self:center;flex:none}

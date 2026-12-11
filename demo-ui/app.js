@@ -1424,12 +1424,25 @@ function emptyState(p) {
   p.log.querySelector('.es')?.remove(); if (p.items.length) return;
   const e = el('div', 'es'); e.append(el('b', '', `Ask ${disp(p.info?.lead || 'claude')} anything`), el('span', '', 'Type below to start this chat.')); p.log.append(e);
 }
+function showEarlier(p) {
+  p.log.querySelector('.earlier')?.remove(); if (!p.earlier?.length) return;
+  const b = el('button', 'earlier btn sm ghost', `Show earlier messages (${p.earlier.length})`);
+  b.onclick = () => {
+    const batch = p.earlier.splice(-SHOW_LAST), h0 = p.log.scrollHeight, t0 = p.log.scrollTop;
+    b.remove(); for (const m of batch) p.seen.delete(msgKey(m));
+    for (let i = batch.length - 1; i >= 0; i--) addMsg(p, batch[i], p.log.firstChild); // newest first, each in front of the previous one
+    p.log.scrollTop = t0 + p.log.scrollHeight - h0; showEarlier(p);
+  };
+  p.log.prepend(b);
+}
 async function loadPane(p) {
   const [hist, info] = await Promise.all([call('chat:history', p.sid), call('chat:info', p.sid)]);
   if (panes.get(p.sid) !== p) return;
   p.info = info; setPlaceholder(p); syncPicks(p); syncMode(p);
   p.log.replaceChildren(); p.items = []; p.seen.clear();
-  for (const m of hist || []) addMsg(p, m);
+  p.earlier = (hist || []).slice(0, -SHOW_LAST); for (const m of p.earlier) p.seen.add(msgKey(m)); // big chats render only the newest messages; the rest is one click away
+  for (const m of (hist || []).slice(-SHOW_LAST)) addMsg(p, m);
+  showEarlier(p);
   hydrateSessionEvidence(p.sid, hist);
   const last = p.items.at(-1); if (last) captureInput(p.sid, last.m); if (working.has(p.sid)) p.workStart = last?.m.from === 'user' ? last.m.at : Date.now();
   if (store.flow.paused?.[p.sid]) flowPause(p.sid, store.flow.paused[p.sid]);
@@ -1472,10 +1485,11 @@ function workResult(p, m, tx) {
 }
 // Old prompts stored generated context alongside user input; hide only known injected suffixes.
 const visibleUserText = (text) => String(text || '').split(/\r?\n\r?\nRelay (?:input requests|required skills for this step|chat status|arrow conditions \(evaluate after completing this task\):|chat\/factory management \(current project only\):\r?\nUse one standalone line in your FINAL answer, outside code fences: @manage )/)[0];
-function addMsg(p, m) {
-  const key = m.from + m.at + (m.text || '').length; if (p.seen.has(key)) return; p.seen.add(key);
+const msgKey = (m) => m.from + m.at + (m.text || '').length, SHOW_LAST = 200;
+function addMsg(p, m, before) { // before: an existing log node to insert in front of (older history being revealed)
+  const key = msgKey(m); if (p.seen.has(key)) return; p.seen.add(key);
   p.log.querySelector('.es')?.remove();
-  const node = el('div'); p.items.push({ m });
+  const node = el('div'); if (before) p.items.unshift({ m }); else p.items.push({ m });
   if (m.from === 'user') { node.className = 'u'; rich(node, typeof m.relayContext === 'string' ? m.text : visibleUserText(m.text), true); }
   else if (m.from === 'system') { node.className = 'sys'; node.textContent = cleanIds(m.text); if (node.textContent.length > 160) { node.title = node.textContent; } if (m.failure) { const mt = el('div', 'meta'); mt.append(retryBtn(p)); node.append(mt); } }
   else {
@@ -1528,6 +1542,7 @@ function addMsg(p, m) {
     }
     node.append(atts);
   }
+  if (before) return void p.log.insertBefore(node, before);
   const stick = p.log.scrollHeight - p.log.scrollTop - p.log.clientHeight < 80 || m.from === 'user';
   p.log.append(node); if (stick) p.log.scrollTop = p.log.scrollHeight;
 }
@@ -1695,7 +1710,10 @@ function drawLinks0() {
   const svg = $('#links'); svg.replaceChildren(); if (!mg) return;
   svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1 9 5 0 9 2.2 5z"/></marker></defs>';
   const routeBoxes = [...new Set([...panes.keys(), ...cards.keys()])].map(id => [id, boxOf(id)]).filter(([, b]) => b);
-  const obstaclesFor = (from, to) => routeBoxes.filter(([id]) => id !== from && id !== to).map(([, b]) => ({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }));
+  const obstaclesFor = (from, to) => { // only boxes near the arrow can matter; routing against hundreds of far-away cards made every redraw quadratic
+    const A = boxOf(from), B = boxOf(to), M = 400, near = A && B ? { x: Math.min(A.x, B.x) - M, y: Math.min(A.y, B.y) - M, w: Math.abs(A.x - B.x) + Math.max(A.w, B.w) + 2 * M, h: Math.abs(A.y - B.y) + Math.max(A.h, B.h) + 2 * M } : null;
+    const mx = A && B ? (A.x + B.x) / 2 : 0, my = A && B ? (A.y + B.y) / 2 : 0, d2 = (b) => (b.x + b.w / 2 - mx) ** 2 + (b.y + b.h / 2 - my) ** 2;
+    return routeBoxes.filter(([id, b]) => id !== from && id !== to && (!near || hitRect(near, b))).sort(([, p], [, q]) => d2(p) - d2(q)).slice(0, 12).map(([, b]) => ({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 })); };
   for (const [id, c] of cards) {
     if (!['file', 'preview'].includes(c.a.type) || !panes.has(c.a.sid)) continue;
     const A = boxOf(c.a.sid), B = boxOf(id);
