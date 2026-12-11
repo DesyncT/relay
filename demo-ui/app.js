@@ -2933,7 +2933,7 @@ bridge.on('limits:state', (l) => { lim = l; renderLimits(); });
   window.RelayDiscord?.start({ call, info: discordInfo }); // uses the active canvas, not every saved chat
   store.tabs = store.tabs.filter((t) => (t.kind === 'usage' || t.kind === 'settings' || ((t.kind === 'vault' || t.iid) && proj(t.pid)) || (t.kind === 'group' ? grp(t.gid) : sess(t.sid)))); // drop tabs whose group/chat vanished
   if (!store.tabs.some((t) => t.id === store.active)) store.active = store.tabs[0]?.id ?? null;
-  activate(store.active); $('#limref').append(ic('reload')); $('#limref').onclick = (e) => { e.stopPropagation(); refreshLimits(e.currentTarget); }; refreshLimits(); setInterval(() => refreshLimits(), 60000); loadPickCfg();
+  activate(store.active); $('#limref').append(ic('reload')); $('#limref').onclick = (e) => { e.stopPropagation(); refreshLimits(e.currentTarget); }; requestIdleCallback(() => refreshLimits(), { timeout: 3000 }); setInterval(() => refreshLimits(), 60000); loadPickCfg();
 })();
 
 // ---------- wire factory.js / errors.js (loaded after this file, so run once the page has parsed) ----------
