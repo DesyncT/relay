@@ -447,13 +447,18 @@ let sideRaf = 0, tabsRaf = 0;
 function sideSoon() { if (!sideRaf) sideRaf = requestAnimationFrame(() => { sideRaf = 0; renderSide(); }); }
 function tabsSoon() { if (!tabsRaf) tabsRaf = requestAnimationFrame(() => { tabsRaf = 0; renderTabs(); }); }
 // Update one group row's status dot in place (no rebuild); state: 'working' | 'done' | ''.
+// One state per group for dots: error > waiting > working > done (unread) > ''.
+function groupState(g) {
+  const st = g.sessionIds.map((k) => sessionPresentation(k).state);
+  return ['error', 'waiting', 'working'].find((x) => st.includes(x)) || (g.sessionIds.some((k) => unread.has(k)) ? 'done' : '');
+}
+function stateDot(st) { const d = el('span', 'wdot'); d.dataset.state = st; return d; }
 function sideDot(sid, state) {
   const g = store.groups.find((x) => !x.auto && x.sessionIds.includes(sid)); if (!g) return;
   const cb = document.querySelector(`#nav [data-side-group="${CSS.escape(g.id)}"] .t`)?.parentElement; if (!cb) return;
-  const busy = g.sessionIds.some((k) => working.has(k)), fin = !busy && g.sessionIds.some((k) => unread.has(k));
-  let d = cb.querySelector('.wdot'); if (!busy && !fin) return d?.remove();
-  if (!d) { d = el('span', 'wdot'); cb.querySelector('small.kind') ? cb.insertBefore(d, cb.querySelector('small.kind')) : cb.append(d); }
-  d.classList.toggle('done', fin);
+  const st = groupState(g); let d = cb.querySelector('.wdot'); if (!st) return d?.remove();
+  if (!d) { d = stateDot(st); cb.querySelector('small.kind') ? cb.insertBefore(d, cb.querySelector('small.kind')) : cb.append(d); }
+  d.dataset.state = st;
 }
 function renderSide() {
   if (renaming) return;
@@ -491,8 +496,7 @@ function renderSide() {
       if (i === 1 || (i === 0 && g.auto)) vaultRow(); // order: Main, Vault, extra groups, Artifacts
       const n = g.auto ? projArts(p.id).length : g.sessionIds.length;
       const [c, cb] = row('grp' + (act?.id === 'g:' + g.id ? ' sel' : ''), [ic(g.auto ? 'box' : 'grid'), el('span', 't', g.auto ? 'Artifacts' : g.name)]); c.dataset.sideItem = ''; c.dataset.sideGroup = g.id;
-      if (!g.auto && g.sessionIds.some((sid) => working.has(sid))) cb.append(el('span', 'wdot', ''));
-      else if (!g.auto && g.sessionIds.some((sid) => unread.has(sid))) cb.append(el('span', 'wdot done', '')); // finished while you were elsewhere
+      if (!g.auto && groupState(g)) cb.append(stateDot(groupState(g)));
       if (n) cb.append(el('small', 'kind', String(n)));
       cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); if (!g.fitted) { g.fitted = true; requestAnimationFrame(() => smooth(fit)); } }; // fit only the first time; after that keep the saved zoom and position
       if (!g.auto) { const pinned = (store.sidePins || []).includes(g.id), pin = icb('ico sm', pinned ? 'check' : 'plus', pinned ? 'Remove from Favorites' : 'Pin to Favorites'); pin.onclick = (e) => { e.stopPropagation(); const ids = store.sidePins ||= []; store.sidePins = ids.includes(g.id) ? ids.filter((id) => id !== g.id) : [...ids, g.id]; save(); renderSide(); }; c.append(pin); }
@@ -597,7 +601,8 @@ function renderTabs() {
   for (const t of store.tabs) {
     const b = el('div', 'tab' + (t.id === store.active ? ' on' : '')); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', t.id === store.active); b.tabIndex = 0;
     const x = icb('x', 'x', 'Close tab');
-    b.append(el('span', 't', tabTitle(t)), x); b.title = tabTitle(t);
+    const tg = t.kind === 'group' && store.groups.find((g) => g.id === t.gid), ts = tg && groupState(tg);
+    b.append(el('span', 't', tabTitle(t)), ...(ts ? [stateDot(ts)] : []), x); b.title = tabTitle(t);
     b.onclick = () => activate(t.id); b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t.id); } };
     b.onauxclick = (e) => e.button === 1 && closeTab(t.id);
     x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
@@ -1372,7 +1377,7 @@ function syncSessionState(p) {
   const view = sessionPresentation(p.sid), key = view.evidenceKey;
   p.root.dataset.sessionState = view.state; p.sessionState.dataset.state = view.state; p.sessionState.title = view.detail;
   if (p.sessionStateKey !== key) {
-    p.sessionStateKey = key; p.stateLabel.textContent = view.label;
+    p.sessionStateKey = key; p.stateLabel.textContent = view.label; sideSoon(); tabsSoon();
     p.sessionState.setAttribute('aria-label', view.label);
     p.stateIcon.replaceChildren(ic(({ working: 'statusWorking', waiting: 'statusWaiting', error: 'statusError', idle: 'statusIdle' })[view.state]));
   }

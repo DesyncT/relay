@@ -843,3 +843,17 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 .stsw .accent-choice[aria-pressed="true"] { border-color:var(--accent); color:var(--text); background:var(--select); }
 @media(max-width:760px){.stgroup .stsetting :is(select,input:not([type=checkbox])){width:100%;min-width:0}}
 .accent-choice-dot { width:12px; height:12px; flex:none; border:1px solid var(--edge-hi); border-radius:50%; }
+
+/* ---------- state colours: one map for dots, pane ring, tabs and the full-screen strip. Never the accent. ---------- */
+:root{--st-done:var(--ok)}
+.wdot{background:var(--light-idle)}
+.wdot[data-state="working"]{background:var(--activity-work);animation:wpulse 1.4s ease-in-out infinite}
+.wdot[data-state="waiting"]{background:var(--activity-wait);animation:none}
+.wdot[data-state="error"]{background:var(--activity-error);animation:none}
+.wdot[data-state="done"]{background:var(--st-done);animation:none}
+@keyframes wpulse{0%,100%{opacity:1;box-shadow:0 0 0 0 color-mix(in srgb,var(--activity-work) 60%,transparent)}50%{opacity:.55;box-shadow:0 0 0 4px transparent}}
+@media (prefers-reduced-motion:reduce){.wdot{animation:none!important}}
+.tab .wdot{margin-left:auto}
+.pane[data-session-state="working"]{box-shadow:0 0 0 2px var(--activity-work)}
+.pane[data-session-state="waiting"]{box-shadow:0 0 0 2px var(--activity-wait)}
+.pane[data-session-state="error"]{box-shadow:0 0 0 2px var(--activity-error)}
