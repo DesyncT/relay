@@ -864,3 +864,13 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 .comp textarea:focus,.comp textarea:focus-visible{outline:none!important;box-shadow:none!important}
 /* Full screen: leave room for the bottom toolbar */
 #canvas.fs .pane.full{height:calc(100% - 72px)!important}
+/* Pane borders: one clean 1px edge. State tints it softly; selection only lifts the pane. */
+.pane{border-top-width:1px!important}
+.pane:is(.busy,.waiting,.err,.paused,[data-state],[data-session-state]){border-top-style:solid}
+.pane:is(.busy,[data-state="working"],[data-session-state="working"]){border-color:color-mix(in srgb,var(--activity-work) 45%,var(--line))!important;box-shadow:var(--lift,0 1px 2px rgb(0 0 0/.2))!important}
+.pane:is(.waiting,[data-state="waiting"],[data-session-state="waiting"]){border-color:color-mix(in srgb,var(--activity-wait) 45%,var(--line))!important}
+.pane:is(.err,[data-state="error"],[data-session-state="error"],[data-state="failed"],[data-session-state="failed"]){border-color:color-mix(in srgb,var(--activity-error) 50%,var(--line))!important}
+.pane:is(.paused,[data-state="paused"],[data-session-state="paused"]){border-color:color-mix(in srgb,var(--activity-paused) 40%,var(--line))!important}
+.pane.sel,.pane.focus,.pane:focus-within{box-shadow:var(--lift,0 6px 24px rgb(0 0 0/.35))!important}
+.pane.sel:not(.busy):not([data-session-state]),.pane.focus:not(.busy):not([data-session-state]){border-color:color-mix(in srgb,var(--text) 22%,var(--line))!important}
+.pane:focus-visible{outline:none!important}
