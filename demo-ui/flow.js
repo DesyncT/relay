@@ -61,7 +61,7 @@ const Flow = (() => {
   // A turn of `src` finished with final answer `text` (message time `at`). Returns [{to, text, sink?, src}] to deliver.
   // Chat targets get "Input from <name>:" prefixed text; with several incoming arrows they wait for all sources and get one combined message.
   // Sinks (outputs cards) take every answer immediately, raw.
-  function onDone(st, flows, src, at, text, name, isSink, scope = '') {
+  function onDone(st, flows, src, at, text, name, isSink, scope = '', pid = '') {
     const key = (scope ? scope + ':' : '') + src + ':' + at; if (st.fwd[key]) return []; st.fwd[key] = 1;
     const selected = new Set(markers(text, false, flows.filter(f => f.from === src)));
     const all = flows; flows = flows.filter(f => !f.off); // arrows that are off deliver nothing and are never waited for (gate bookkeeping below still sees `all`)
@@ -99,12 +99,12 @@ const Flow = (() => {
       if (ins.every((s) => s in p)) { emit(arrow, { to, text: ins.map((s) => p[s]).join('\n\n'), src }); delete st.pend[to]; }
     }
     Object.defineProperty(out, 'capped', { value: capped, enumerable: false });
-    if (st.held) { (st.queue ||= []).push(...out); const q = []; Object.defineProperty(q, 'capped', { value: capped, enumerable: false }); return q; }
+    if (pid && st.heldProjects?.[pid]) { (st.queue ||= []).push(...out.map(o => ({ ...o, pid }))); const q = []; Object.defineProperty(q, 'capped', { value: capped, enumerable: false }); return q; }
     return out;
   }
-  // Pause: onDone queues its messages instead of returning them. release() returns the queue in order.
-  const hold = st => { st.held = true; st.queue ||= []; };
-  const release = st => { const q = st.queue || []; st.held = false; st.queue = []; return q; };
+  // Pause per project: onDone(..., pid) queues that project's messages instead of returning them. release(st, pid) returns only that project's queue, in order.
+  const hold = (st, pid) => { (st.heldProjects ||= {})[pid] = true; st.queue ||= []; };
+  const release = (st, pid) => { const all = st.queue || [], q = all.filter(o => o.pid === pid); st.queue = all.filter(o => o.pid !== pid); delete (st.heldProjects ||= {})[pid]; return q; };
   const resetCounts = st => { st.count = {}; };
   // connected components of the arrows (undirected), each a list of node ids, in order of first appearance
   const components = (flows) => {

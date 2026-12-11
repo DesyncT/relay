@@ -770,3 +770,5 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 .vrail{background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--lift);padding:6px}
 .vempty{font-size:var(--fs-3);color:var(--dim)}
 .stbox>.stsplit{padding:18px;border:1px solid var(--line)}.stlist .btn{align-self:flex-start;padding:0 16px}
+
+.paused-pill{margin-left:8px;padding:1px 7px;border-radius:999px;font-size:var(--fs-2,11px);font-weight:600;color:var(--mute);border:1px solid var(--line,currentColor)}

@@ -22,8 +22,8 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
   await ev('watchRun(output).changedAt=Date.now()-4000;watchTick()');assert.match(await ev("document.querySelector('.fw-status').textContent"),/Waiting for final delivery/);
   await ev("working.add(b);watchCandidate(mg,{to:output,src:b,text:'## Summary\\nBuilt the requested feature.\\n## Result\\nComplete deliverable.\\n## Verification\\nChecks passed.\\n## Remaining limitations\\nNo live provider call.'});watchTick()");
   assert.equal(await ev('(store.outRows[output]||[]).length'),0,'candidate not published while working');
-  await ev("working.delete(b);watchRun(output).changedAt=Date.now()-4000;store.flow.held=true;watchTick()");assert.match(await ev("document.querySelector('.fw-status').textContent"),/Paused/);
-  await ev("store.flow.held=false;watchRun(output).errors={[b]:'review failed'};watchTick()");assert.match(await ev("document.querySelector('.fw-status').textContent"),/Needs attention/);
+  await ev("working.delete(b);watchRun(output).changedAt=Date.now()-4000;store.flow.heldProjects={[mg.projectId]:true};watchTick()");assert.match(await ev("document.querySelector('.fw-status').textContent"),/Paused/);
+  await ev("store.flow.heldProjects={};watchRun(output).errors={[b]:'review failed'};watchTick()");assert.match(await ev("document.querySelector('.fw-status').textContent"),/Needs attention/);
   await ev("delete watchRun(output).errors[b];watchDelivery(b,1);watchRun(output).changedAt=Date.now()-4000;watchTick()");assert.equal(await ev('(store.outRows[output]||[]).length'),0,'pending handoff blocks completion');
   await ev("watchDelivery(b,-1);watchRun(output).changedAt=Date.now()-4000;watchTick();watchTick()");
   assert.equal(await ev('(store.outRows[output]||[]).length'),1);assert.equal(await ev('receipts'),1,'one completion event');

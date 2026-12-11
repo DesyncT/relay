@@ -33,7 +33,7 @@ const RelayAutopilot = (() => {
   async function tick() {
     const s = S(); if (!s.on || busy) return; busy = true;
     try {
-      const now = host.now(), held = host.held(), working = await host.working(s.gid);
+      const now = host.now(), held = host.held(s.gid), working = await host.working(s.gid);
       if (!held) for (const sid of dueCaps(s.caps, now)) { delete s.caps[sid]; note(s, 'Retrying ' + sid + ' after the usage reset'); await host.call('chat:retry', sid).catch(() => {}); }
       const d = decide(s, { held, working: working.length > 0, route: host.handlerOn() ? [] : Object.keys(s.route || {}), // the error handler owns the re-ask when it is on: one paid turn per event
          providers: host.providers() }, now);

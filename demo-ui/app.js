@@ -78,7 +78,8 @@ const base = (p) => String(p).split(/[\\/]/).pop() || p;
 
 let tree = { projects: [], sessions: [] }, working = new Set(), unread = new Set(), focus = null, quota = null, lim = null, renaming = false;
 const store = (() => { try { return JSON.parse(localStorage.getItem('relay.ui.v2')) || {}; } catch { return {}; } })();
-store.outRows ||= {}; store.flow ||= { fwd: {}, pend: {} }; store.groups ||= []; store.tabs ||= []; store.known ||= []; store.collapsed ||= {}; store.spawned ||= {}; store.active ??= null;
+store.outRows ||= {}; store.flow ||= { fwd: {}, pend: {} }; if (store.flow.held) { delete store.flow.held; store.flow.queue = []; } // old global pause: cleared (its queued messages are dropped)
+ store.groups ||= []; store.tabs ||= []; store.known ||= []; store.collapsed ||= {}; store.spawned ||= {}; store.active ??= null;
 const save = () => { try { localStorage.setItem('relay.ui.v2', JSON.stringify(store)); } catch {} };
 const old = (() => { try { return JSON.parse(localStorage.getItem('relay.ui.v1')) || {}; } catch { return {}; } })(); // v1 flat canvas -> migrated into "Main" groups
 const panes = new Map(); // sid -> pane object (only the mounted group's panes)
@@ -473,9 +474,9 @@ function renderSide() {
   for (const p of tree.projects) {
     const closed = !!store.collapsed[p.id];
     const [r, rb] = row('proj' + (closed ? ' collapsed' : ''), [ic('caret'), el('span', 't', p.name)]);
-    r.dataset.sideItem = ''; rb.classList.add('chev'); rb.setAttribute('aria-expanded', !closed); r.title = p.path;
+    if (holdOn(p.id)) rb.append(el('span', 'paused-pill', 'Paused')); r.dataset.sideItem = ''; rb.classList.add('chev'); rb.setAttribute('aria-expanded', !closed); r.title = p.path;
     rb.onclick = () => { store.collapsed[p.id] = !closed; save(); renderSide(); };
-    r.append(icb('ico sm', 'plus', 'New chat in ' + p.name, () => newChat(p.id)), icb('ico sm', 'more', 'Project actions', (e) => menu(e, [['Rename', () => inlineRename(r, p.name, (v) => call('projects:rename', p.id, v).then(refreshTree))], ['Remove project from Relay…', () => confirmRow(r, `Remove project "${p.name}" from Relay? Its ${tree.sessions.filter((s) => s.projectId === p.id).length} chat(s) and their whole histories are permanently deleted and cannot be restored. Your files on disk are not touched.`, 'Remove project', () => delProject(p))]])));
+    r.append(icb('ico sm', 'plus', 'New chat in ' + p.name, () => newChat(p.id)), icb('ico sm', 'more', 'Project actions', (e) => menu(e, [[holdOn(p.id) ? 'Resume project' : 'Pause project', () => { const g = store.groups.find((x) => x.projectId === p.id && !x.auto) || store.groups.find((x) => x.projectId === p.id); if (g) { setHold(g, !holdOn(p.id)); renderSide(); } }], ['Rename', () => inlineRename(r, p.name, (v) => call('projects:rename', p.id, v).then(refreshTree))], ['Remove project from Relay…', () => confirmRow(r, `Remove project "${p.name}" from Relay? Its ${tree.sessions.filter((s) => s.projectId === p.id).length} chat(s) and their whole histories are permanently deleted and cannot be restored. Your files on disk are not touched.`, 'Remove project', () => delProject(p))]])));
     r.oncontextmenu = (e) => { e.preventDefault(); r.querySelector('.ico:last-child').click(); };
     projects.append(r);
     if (closed) continue;
@@ -1862,7 +1863,7 @@ const flowTimers = new Map();
 function flowTouch(G) { G.flowActive = true; G.flowTouchAt = Date.now(); clearTimeout(flowTimers.get(G.id)); flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); } // a flow chat finished a step; wait for the next hand-off to start
 function flowSettle(G) {
   if (!G.flowActive || !store.groups.includes(G)) return;
-  if (holdOn() || G.sessionIds.some((s) => working.has(s) || awaiting.has(s)) || Object.keys(store.flow.pend || {}).length) { flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); return; } // still busy, held or waiting for you: try again
+  if (holdOn(G.projectId) || G.sessionIds.some((s) => working.has(s) || awaiting.has(s)) || Object.keys(store.flow.pend || {}).length) { flowTimers.set(G.id, setTimeout(() => flowSettle(G), 2500)); return; } // still busy, held or waiting for you: try again
   G.flowActive = false; save(); /* the finish event and notification come from FlowWatch (watchTick) only */
 }
 async function onTurnDone(sid) { relayEmit('turn-done', { sid }); // (chat-done below carries the message) // a chat stopped working: forward its final answer along every arrow out of it, once; a subagent without an arrow reports to its owner
@@ -1902,8 +1903,9 @@ function flowPause(sid, text) {
   const p = panes.get(sid); if (!p || p.log.querySelector('.flow-pause')) return;
   const n = el('div', 'sys flow-pause', text); n.setAttribute('role', 'status'); p.log.append(n); p.log.scrollTop = p.log.scrollHeight;
 }
-function holdOn() { return !!store.flow.held; } // Flow.hold/release own the pause and its ordered queue
-function heldCount() { return (store.flow.queue || []).length; }
+function holdOn(pid) { return !!store.flow.heldProjects?.[pid]; } // Flow.hold/release own the per-project pause and its ordered queue
+function heldCount(pid) { return (store.flow.queue || []).filter((o) => o.pid === pid).length; }
+const holdGid = (gid) => holdOn(store.groups.find((g) => g.id === gid)?.projectId), holdSid = (sid) => holdOn(sess(sid)?.projectId);
 function deliver(sid, o, key) { // send one routed message to a chat; a failed send pauses the conveyor. Each send is recorded in store.flow.out so the watchdog can retry a failed or lost one.
   key ||= uid(); const rec = (store.flow.out ||= {})[key] = { ...(store.flow.out[key] || {}), from: sid, to: o.to, o, sentAt: Date.now(), failed: false };
   return call('chat:send', o.to, o.text, [], { queue: true }).then(ok => {
@@ -1914,13 +1916,14 @@ function deliver(sid, o, key) { // send one routed message to a chat; a failed s
     save();
   }).finally(() => watchDelivery(o.to, -1));
 }
-function fireWait(k) { const w = store.flow.waits?.[k]; if (!w) return; delete store.flow.waits[k]; save(); deliver(w.sid, w.o); }
-function setHold(G, on) {
-  if (on) Flow.hold(store.flow);
-  else { const q = Flow.release(store.flow); let paused = false; for (const o of q) paused = dispatch(G, o.src, o) || paused; if (paused) flowPause(q[0].src, 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.'); } // Resume sends the queued messages in order
+function fireWait(k) { const w = store.flow.waits?.[k]; if (!w) return; delete store.flow.waits[k]; const pid = sess(w.o.to)?.projectId; if (holdOn(pid)) (store.flow.queue ||= []).push({ ...w.o, pid }); else deliver(w.sid, w.o); save(); } // a delayed message that comes due while its project is paused waits in the queue
+function setHold(G, on) { // pauses G's whole project
+  if (!G) return; const pid = G.projectId;
+  if (on) Flow.hold(store.flow, pid);
+  else { const q = Flow.release(store.flow, pid); let paused = false; for (const o of q) paused = dispatch(store.groups.find((g) => g.sessionIds.includes(o.src)) || G, o.src, o) || paused; if (paused) flowPause(q[0].src, 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.'); } // Resume sends the queued messages in order
   save(); syncHold();
 }
-function syncHold() { const b = document.querySelector('#rail [data-act="hold"]'); if (!b) return; const on = holdOn(), n = heldCount(), tip = on ? `Resume the factory${n ? ` and send ${n} queued message${n > 1 ? 's' : ''}` : ''}` : 'Hold the factory: queue messages instead of sending'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.dataset.tip = tip; b.setAttribute('aria-label', tip); b.replaceChildren(ic(on ? 'play' : 'pause')); if (on && n) b.append(el('span', 'hn', String(n))); }
+function syncHold() { const b = document.querySelector('#rail [data-act="hold"]'); if (!b) return; const pid = mg?.projectId, on = holdOn(pid), n = heldCount(pid), tip = on ? `Resume this project${n ? ` and send ${n} queued message${n > 1 ? 's' : ''}` : ''}` : 'Pause this project (other projects keep running)'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.dataset.tip = tip; b.setAttribute('aria-label', tip); b.replaceChildren(ic(on ? 'play' : 'pause')); if (on && n) b.append(el('span', 'hn', String(n))); }
 const arrowName = (f) => `${nameOf(f.from)} → ${nameOf(f.to)}`;
 function dispatch(G, sid, o) { // deliver one routed message; returns true when the 12-step limit stopped it
   if (o.to.startsWith('o:')) watchCandidate(G, o);
@@ -1940,7 +1943,7 @@ function route(G, sid, at, text) {
   for (const f of G.flows) f.toName = nameOf(f.to); // lets @route name an arrow by its target
   const component = Flow.components(G.flows).find(ids => ids.includes(sid)) || [sid];
   if (component.some(id => store.flow.paused?.[id])) return;
-  const outgoing = Flow.onDone(store.flow, G.flows, sid, at, text, nameOf, sink, G.id);
+  const outgoing = Flow.onDone(store.flow, G.flows, sid, at, text, nameOf, sink, G.id, G.projectId);
   let paused = false, hitCap = null;
   for (const c of outgoing.capped || []) { const f = typeof c === 'object' ? c : G.flows.find(x => x.id === c); if (f) { (store.flow.capped ||= {})[f.id] = 1; hitCap ||= f; } }
   for (const o of outgoing) if (dispatch(G, sid, o)) paused = true;
@@ -2324,7 +2327,7 @@ const RAIL = [
   }],
   ['in', 'zin', 'Zoom in', () => smooth(() => zoomAt(1.25))], ['out', 'zout', 'Zoom out', () => smooth(() => zoomAt(0.8))],
   ['undo', 'undo', 'Undo', () => step(false)], ['redo', 'redo', 'Redo', () => step(true)],
-  ['fit', 'fit', 'Fit to content', () => smooth(fit)], ['view', 'layout', 'View mode', viewMenu], ['hold', 'pause', 'Hold the factory: queue messages instead of sending', () => mg && setHold(mg, !holdOn())], ['full', 'full', 'Full screen selected item', () => toggleFull()], ['github', 'github', 'Open Relay on GitHub', () => call('github:open').catch(() => {})], ['help', 'help', 'Help', () => { $('#help').hidden = !$('#help').hidden; }],
+  ['fit', 'fit', 'Fit to content', () => smooth(fit)], ['view', 'layout', 'View mode', viewMenu], ['hold', 'pause', 'Pause this project (other projects keep running)', () => mg && setHold(mg, !holdOn(mg.projectId))], ['full', 'full', 'Full screen selected item', () => toggleFull()], ['github', 'github', 'Open Relay on GitHub', () => call('github:open').catch(() => {})], ['help', 'help', 'Help', () => { $('#help').hidden = !$('#help').hidden; }],
 ];
 for (const [k, icn, tip, fn] of RAIL) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.title = tip; $('#rail').append(b); }
 const railMore = icb('', 'more', 'More canvas tools', (e) => menu(e, [['Zoom in', () => smooth(() => zoomAt(1.25))], ['Zoom out', () => smooth(() => zoomAt(0.8))], ['Full screen selected item', toggleFull], ['Open Relay on GitHub', () => call('github:open').catch(() => {})], ['Help and shortcuts', () => { $('#help').hidden = !$('#help').hidden; }]])); railMore.id = 'rail-more'; $('#rail').append(railMore);
@@ -2839,17 +2842,17 @@ addEventListener('DOMContentLoaded', () => {
     RelayExt.on('open-factory', () => RelayFactory.open());
   }
   if (typeof RelayErrors !== 'undefined') RelayErrors.init({ on: RelayExt.on, enabled: () => !!pref('errorHandler'), now: () => Date.now(), log: (gid) => (store.errlog ||= {})[gid] || [], setLog: (gid, l) => { (store.errlog ||= {})[gid] = l; save(); }, changed: (gid) => relayEmit('errlog-changed', { gid }),
-    handlerSid: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(G.errorHandler) ? G.errorHandler : G?.sessionIds.find((sid) => /error handler/i.test(sess(sid)?.title || '')); }, held: () => holdOn(), stopped: (sid) => userStop.has(sid),
+    handlerSid: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(G.errorHandler) ? G.errorHandler : G?.sessionIds.find((sid) => /error handler/i.test(sess(sid)?.title || '')); }, held: holdGid, stopped: (sid) => userStop.has(sid),
     stall: (d) => relayEmit('stall', d), boss: (gid) => { const G = store.groups.find((g) => g.id === gid); return G?.sessionIds.includes(store.boss) ? store.boss : null; }, name: (sid) => sess(sid)?.title,
     flowsFrom: (gid, sid) => (store.groups.find((g) => g.id === gid)?.flows || []).filter((f) => f.from === sid), retry: (sid) => bridge.call('chat:retry', sid), send: (sid, text) => call('chat:send', sid, text, [], { queue: true }) });
   if (typeof RelayAutopilot !== 'undefined') RelayAutopilot.init({ on: RelayExt.on, store, save, now: () => Date.now(), call, toast: toastMsg, errors: window.RelayErrors, addOutputs: (n) => RelayExt.addOutputs(n), handlerOn: () => !!pref('errorHandler'),
-    held: () => holdOn(), gid: () => mg?.id, working: async (gid) => { const g = store.groups.find((x) => x.id === gid), w = await call('sessions:working').catch(() => []); return (w || []).filter((s) => g?.sessionIds.includes(s)); },
+    held: holdGid, gid: () => mg?.id, working: async (gid) => { const g = store.groups.find((x) => x.id === gid), w = await call('sessions:working').catch(() => []); return (w || []).filter((s) => g?.sessionIds.includes(s)); },
     boss: () => (mg?.sessionIds.includes(store.boss) ? store.boss : null), projectId: () => mg?.projectId, inGroup: (gid, sid) => !!store.groups.find((x) => x.id === gid)?.sessionIds.includes(sid), providers: () => ['claude', 'codex'],
     provider: async (sid) => (await call('chat:info', sid).catch(() => null))?.lead || 'claude', nudge: (gid, sid) => call('chat:send', sid, RelayErrors.reaskText((store.groups.find((x) => x.id === gid)?.flows || []).filter((f) => f.from === sid)), [], { queue: true }) });
   if (typeof RelayWatchdog !== 'undefined') { // stall watchdog: unstick, redeliver, re-arm waits, force a late finish, hand limits to the boss (watchdog.js)
     const lastAct = new Map(), wd = (store.watch ||= { tries: {}, reported: {} }), groupOf = (sid) => store.groups.find((g) => g.sessionIds.includes(sid)), bossOf = (g) => (g && g.sessionIds.includes(store.boss) ? store.boss : null);
     bridge.on('chat:msg', (m) => { if (m?.sessionId) lastAct.set(m.sessionId, Date.now()); });
-    RelayWatchdog.init({ on: RelayExt.on, state: () => wd, now: () => Date.now(), save, log: (t) => console.info('[watchdog]', t), held: () => holdOn(),
+    RelayWatchdog.init({ on: RelayExt.on, state: () => wd, now: () => Date.now(), save, log: (t) => console.info('[watchdog]', t), held: () => false,
       status: (sid, t) => notice(sid, t), statusFor: (key, t) => { const r = store.flow.out?.[key]; if (r) notice(r.from, t); },
       stop: (sid) => call('chat:stop', sid), retry: (sid) => call('chat:retry', sid), redeliver: (key) => { const r = store.flow.out?.[key]; if (!r) return; const g = groupOf(r.from); if (g && store.flow.paused) delete store.flow.paused[r.from]; return deliver(r.from, r.o, key); },
       rearm: (k) => fireWait(k), rearmAll: () => { for (const [k, w] of Object.entries(store.flow.waits || {})) setTimeout(() => fireWait(k), Math.max(0, w.due - Date.now())); },
@@ -2864,7 +2867,8 @@ addEventListener('DOMContentLoaded', () => {
         const paused = Object.entries(store.flow.paused || {}).map(([sid, text]) => ({ key: 'pause:' + sid + ':' + text, sid, text }));
         for (const k of Object.keys(wd.reported || {})) if (k.startsWith('pause:') && !paused.some((p) => p.key === k)) delete wd.reported[k]; // a resumed flow can pause again
         const limits = [...paused, ...(wd.limitQueue || []).splice(0)];
-        return { held: holdOn(), working: working_, deliveries, waits, flows, limits };
+        const hp = (sid) => holdSid(sid), live = (o) => !hp(o.sid);
+        return { held: false, working: working_.filter(live), deliveries: deliveries.filter((d) => d && !hp(d.to)), waits: waits.filter((w) => !hp(store.flow.waits?.[w.key]?.o?.to)), flows: flows.filter((f) => !holdGid(f.gid)), limits: limits.filter((l) => !l.sid || !hp(l.sid)) };
       } });
   }
 });
@@ -2930,7 +2934,7 @@ function watchState(G, id) {
   const agents = chats.map(sid => {
     const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
     const queued = !!(panes.get(sid)?.queue?.length || watchDeliveries.get(sid));
-    const paused = !!(store.flow.held || store.flow.paused?.[sid]);
+    const paused = !!(holdOn(G.projectId) || store.flow.paused?.[sid]);
     const state = busy ? 'working' : failure ? 'failed' : waiting ? 'waiting' : paused ? 'paused' : queued ? 'queued' : 'idle';
     const activity = busy ? liveStatus.get(sid) || 'Working' : failure || (waiting ? 'Waiting for your input' : paused ? 'Paused' : queued ? 'Queued for delivery' : 'Ready');
     return { id: sid, name: nameOf(sid), state, activity };
@@ -2939,7 +2943,7 @@ function watchState(G, id) {
     busy: chats.filter(k => working.has(k)).map(k => `${nameOf(k)}: ${liveStatus.get(k) || 'Working'}`),
     waiting: waitingIds.map(nameOf),
     failures: Object.keys(run?.errors || {}).filter(k => chats.includes(k)).map(k => `${nameOf(k)} needs attention`),
-    paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
+    paused: !!run?.interrupted || holdOn(G.projectId) || chats.some(k => store.flow.paused?.[k]),
     queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
     settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
   };
