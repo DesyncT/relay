@@ -24,6 +24,8 @@ const IC = {
   reload: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5"/>', globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   branch: '<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>', chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  statusWorking: '<circle cx="12" cy="12" r="5"/>', statusWaiting: '<circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.3 2.3 0 1 1 4.1 1.4c-.9 1.1-1.9 1.3-1.9 2.6M12 17h.01"/>',
+  statusError: '<path d="M12 3 2.7 19a1.4 1.4 0 0 0 1.2 2h16.2a1.4 1.4 0 0 0 1.2-2L12 3Z"/><path d="M12 9v4M12 17h.01"/>', statusIdle: '<circle cx="12" cy="12" r="8"/>',
   ext: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
   pause: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 4l13 8-13 8z"/>',
@@ -87,6 +89,7 @@ let mg = null; // mounted group
 let sel = null, fsId = null; // selected item id (pane sid or card id), full-screen item id
 const msel = new Set(); // multi-selection: pane sids, card ids and 'fr:' + frame id (Ctrl/Shift+click, drag a box, Ctrl+A)
 const wstart = new Map(); // sid -> when this renderer saw it start working
+const sessionStateEvidence = new Map(); // transient per-turn state; history hydrates it when a pane opens
 const sess = (sid) => tree.sessions.find((s) => s.id === sid);
 const proj = (id) => tree.projects.find((p) => p.id === id);
 const grp = (id) => store.groups.find((g) => g.id === id);
@@ -1230,12 +1233,14 @@ function movable(p, head, id, alive) { // drag by header + persist resize, share
 function applyGeom(p) { const g = p.G.layout[p.sid || p.id]; if (g) for (const n of [p.root, p.fhs]) if (n) Object.assign(n.style, { left: g.x + 'px', top: g.y + 'px', width: g.w + 'px', height: g.h + 'px' }); }
 function buildPane(sid) {
   const G = mg, root = el('section', 'pane'), p = { sid, G, root, items: [], seen: new Set(), info: null, workStart: 0, spawn: false };
-  const head = el('div', 'ph'), tt = el('span', 'tt'), chip = el('span', 'chip'), crown = el('span', 'boss', 'Boss');
+  const head = el('div', 'ph'), tt = el('span', 'tt'), chip = el('span', 'chip'), sessionState = el('span', 'session-state'), crown = el('span', 'boss', 'Boss');
+  const stateIcon = el('span', 'session-state-icon'), stateLabel = el('span', 'session-state-label', 'Idle'); stateIcon.append(ic('statusIdle')); sessionState.append(stateIcon, stateLabel);
+  sessionState.setAttribute('role', 'status'); sessionState.setAttribute('aria-live', 'polite'); sessionState.setAttribute('aria-atomic', 'true');
   crown.hidden = true;
   const mchip = el('span', 'chip mode'), sp = el('span', 'sp'), spawn = icb('ico sm', 'branch', 'Start a child chat owned by this one'), more = icb('ico sm', 'more', 'Chat actions'), x = icb('ico sm pclose', 'x', 'Remove from canvas');
   spawn.setAttribute('aria-pressed', 'false');
   const fsB = icb('ico sm fsbtn', 'full', 'Full screen (Esc to exit, Ctrl+↑/↓ to switch)', () => toggleFull(sid));
-  head.append(crown, tt, chip, mchip, sp, helpBtn('chat'), fsB, more, x); mchip.hidden = true; // child chats come from @spawn now; no manual toggle
+  head.append(crown, tt, chip, sessionState, mchip, sp, helpBtn('chat'), fsB, more, x); mchip.hidden = true; // child chats come from @spawn now; no manual toggle
   const log = el('div', 'log'); log.setAttribute('role', 'log');
   const work = el('div', 'work'), wd = el('span', 'wdot'), wt = el('span'); work.append(wd, wt); work.hidden = true;
   const comp = el('div', 'comp'), ta = el('textarea'); ta.rows = 1; ta.setAttribute('aria-label', 'Message'); ta.value = lsGet('draft:' + sid, ''); // unsent text survives tab switches and restarts
@@ -1247,7 +1252,7 @@ function buildPane(sid) {
   model.append(provB, modelB, effB); model.className = 'picks'; p.provB = provB; p.modelB = modelB;
   p.files = []; p.chips = el('div', 'chips'); p.chips.hidden = true;
   cb.append(model, sp2, send); comp.append(p.chips, ta, cb); p.qbox = el('div', 'qbox'); p.qbox.hidden = true; p.qbox.setAttribute('role', 'status'); p.queue = []; root.append(head, log, work, p.qbox, comp);
-  Object.assign(p, { tt, chip, mchip, crown, log, work, wt, ta, model, send });
+  Object.assign(p, { tt, chip, mchip, crown, sessionState, stateIcon, stateLabel, log, work, wt, ta, model, send });
   for (const f of paneBars) try { f(p, model); } catch {}
   root.dataset.id = sid;
   // connect dots live outside the pane (it clips its overflow), one per side, in a sibling box that follows the pane
@@ -1312,9 +1317,70 @@ function confirmPane(p, text, label, fn) {
   const c = el('div', 'confirm over' + (/^Delete/.test(label) ? ' perm' : '')), y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', text); acts.append(n, y); c.append(el('span', '', text), acts);
   n.onclick = () => c.remove(); y.onclick = () => { c.remove(); fn(); }; c.onkeydown = (e) => e.key === 'Escape' && c.remove(); p.root.append(c); n.focus();
 }
+function sessionEvidence(sid) {
+  let e = sessionStateEvidence.get(sid);
+  if (!e) sessionStateEvidence.set(sid, e = { turnAt: 0, error: null, pendingAt: 0, lastAt: 0 });
+  return e;
+}
+function advanceSessionEvidence(e, m) {
+  if (!m || m.progress) return;
+  const at = Number(m.at) || Date.now();
+  if (m.from === 'user') {
+    if (at < e.turnAt) return;
+    e.turnAt = at; e.error = null; e.pendingAt = 0; e.answeredAt = at;
+  } else if (m.from === 'system' && m.failure) {
+    if (at < e.turnAt || (e.error && at < e.error.at)) return;
+    e.error = { at, turnAt: e.turnAt };
+  } else if (m.from !== 'system' && m.askUser) {
+    if (at < e.turnAt) return;
+    e.error = null; e.pendingAt = at;
+  } else if (m.from !== 'system') {
+    if (at < e.turnAt) return;
+    if (e.error && at >= e.error.at) e.error = null;
+    if (e.pendingAt && at > e.pendingAt) e.pendingAt = 0;
+  }
+  e.lastAt = Math.max(e.lastAt, at);
+}
+function hydrateSessionEvidence(sid, history) {
+  const newest = (history || []).reduce((at, m) => Math.max(at, Number(m.at) || 0), 0), prior = sessionStateEvidence.get(sid);
+  if (prior && prior.lastAt > newest) return prior;
+  const e = { turnAt: 0, error: null, pendingAt: 0, answeredAt: 0, lastAt: 0 };
+  for (const m of history || []) advanceSessionEvidence(e, m);
+  const s = sess(sid);
+  const treeQuestionAt = Number(s?.updated) || 0, treeWaiting = !!s?.waitingQuestion && !(e.answeredAt && e.answeredAt >= treeQuestionAt);
+  if (treeWaiting) e.pendingAt ||= treeQuestionAt || newest || Date.now();
+  else if (e.pendingAt && (e.answeredAt >= e.pendingAt || treeQuestionAt > e.pendingAt)) e.pendingAt = 0;
+  const started = wstart.get(sid) || 0;
+  if (started > e.turnAt) { e.turnAt = started; if (e.error) { if (e.error.at >= started) e.error.turnAt = started; else e.error = null; } }
+  if (working.has(sid)) { e.turnAt = Math.max(e.turnAt, Date.now()); e.error = null; }
+  sessionStateEvidence.set(sid, e); return e;
+}
+function sessionPresentation(sid) {
+  const e = sessionEvidence(sid), s = sess(sid);
+  const treeQuestionAt = Number(s?.updated) || 0, treeWaiting = !!s?.waitingQuestion && !(e.answeredAt && e.answeredAt >= treeQuestionAt);
+  if (treeWaiting) e.pendingAt ||= treeQuestionAt || Date.now();
+  else if (e.pendingAt && (e.answeredAt >= e.pendingAt || treeQuestionAt > e.pendingAt)) e.pendingAt = 0;
+  const pendingCard = store.groups.some(g => g.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === sid && r.status === 'pending' && (!e.answeredAt || e.answeredAt < r.at))));
+  const turnAt = Math.max(e.turnAt, wstart.get(sid) || 0), error = e.error && e.error.turnAt >= turnAt ? e.error : null;
+  const state = working.has(sid) ? 'working' : error ? 'error' : (e.pendingAt || pendingCard || treeWaiting) ? 'waiting' : 'idle';
+  const label = ({ working: 'Working', waiting: 'Needs input', error: 'Error', idle: 'Idle' })[state];
+  const detail = ({ working: liveStatus.get(sid) || 'This chat is working.', waiting: 'Waiting for your answer.', error: 'The current turn failed. Retry to try again.', idle: 'Ready for a new message.' })[state];
+  const at = state === 'error' ? error.at : state === 'waiting' ? e.pendingAt || s?.updated || 0 : turnAt;
+  return { state, label, detail, evidenceKey: `${state}:${at}` };
+}
+function syncSessionState(p) {
+  const view = sessionPresentation(p.sid), key = view.evidenceKey;
+  p.root.dataset.sessionState = view.state; p.sessionState.dataset.state = view.state; p.sessionState.title = view.detail;
+  if (p.sessionStateKey !== key) {
+    p.sessionStateKey = key; p.stateLabel.textContent = view.label;
+    p.sessionState.setAttribute('aria-label', view.label);
+    p.stateIcon.replaceChildren(ic(({ working: 'statusWorking', waiting: 'statusWaiting', error: 'statusError', idle: 'statusIdle' })[view.state]));
+  }
+}
 function updateHead(p) {
   const s = sess(p.sid); if (!s) return; const pr = proj(s.projectId);
   p.tt.textContent = s.title; p.chip.textContent = pr ? pr.name : ''; p.chip.hidden = !pr; p.crown.hidden = store.boss !== p.sid;
+  syncSessionState(p);
 }
 // ---------- agent + model pickers (same lists and calls as src/chat/Composer.jsx) ----------
 const PMODES = [['edits', 'Full access'], ['auto', 'Auto'], ['super', 'Super Auto']]; // chat:mode; chat:bypass is a no-op in main.js (full access is permanent)
@@ -1359,6 +1425,7 @@ async function loadPane(p) {
   p.info = info; setPlaceholder(p); syncPicks(p); syncMode(p);
   p.log.replaceChildren(); p.items = []; p.seen.clear();
   for (const m of hist || []) addMsg(p, m);
+  hydrateSessionEvidence(p.sid, hist);
   const last = p.items.at(-1); if (last) captureInput(p.sid, last.m); if (working.has(p.sid)) p.workStart = last?.m.from === 'user' ? last.m.at : Date.now();
   if (store.flow.paused?.[p.sid]) flowPause(p.sid, store.flow.paused[p.sid]);
   if (store.managementNotices?.[p.sid]) notice(p.sid,store.managementNotices[p.sid]);
@@ -1480,7 +1547,7 @@ function renderQueue(p) {
 function syncWork(p) {
   const w = working.has(p.sid); p.work.hidden = !w; p.root.classList.toggle('busy', w);
   const stop = w && !p.spawn && !p.ta.value.trim(); p.send.classList.toggle('stop', stop); p.send.replaceChildren(ic(stop ? 'stop' : 'up'));
-  p.send.setAttribute('aria-label', stop ? 'Stop' : 'Send'); tick(p);
+  p.send.setAttribute('aria-label', stop ? 'Stop' : 'Send'); tick(p); syncSessionState(p);
 }
 const liveStatus = new Map(), routeHops = new Map(Object.entries(store.flow.hops || {}));
 function tick(p) { if (!working.has(p.sid)) return; p.work.hidden = false; p.wt.textContent = `${liveStatus.get(p.sid) || 'Starting agent'} · ${dur(Date.now() - (p.workStart || Date.now()))}`; }
@@ -2803,12 +2870,24 @@ addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey &
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) s.updated = m.at; });
-bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
+bridge.on('chat:msg', (m) => {
+  watchMessage(m);
+  if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text });
+  captureInput(m.sessionId, m);
+  const p = panes.get(m.sessionId); if (p) addMsg(p, m);
+  managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m);
+  const s = sess(m.sessionId); if (s) s.updated = m.at;
+  advanceSessionEvidence(sessionEvidence(m.sessionId), m);
+  if (p) syncSessionState(p);
+});
+bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) { tick(p); syncSessionState(p); } });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
-  for (const sid of next) if (!working.has(sid)) { liveStatus.delete(sid); const p = panes.get(sid); if (p) p.workStart = Date.now(); }
-  for (const sid of next) if (!working.has(sid)) wstart.set(sid, Date.now());
+  for (const sid of next) if (!working.has(sid)) {
+    const started = Date.now(), e = sessionEvidence(sid); liveStatus.delete(sid); wstart.set(sid, started);
+    e.turnAt = Math.max(e.turnAt, started); e.error = null; e.lastAt = Math.max(e.lastAt, started);
+    const p = panes.get(sid); if (p) p.workStart = started;
+  }
   for (const sid of next) if (!working.has(sid)) watchStart(sid);
   const done = [...working].filter((s) => !next.has(s)); working = next;
   for (const p of panes.values()) syncWork(p);
