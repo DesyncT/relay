@@ -436,6 +436,19 @@ async function addProject() { const p = await call('projects:pick'); if (!p) ret
 async function delSession(s) { await call('sessions:delete', s.id); await refreshTree(); }
 async function delProject(p) { await call('projects:remove', p.id); await refreshTree(); }
 const moreOpen = new Set();
+// One rebuild per animation frame, however many events ask for it while chats write.
+let sideRaf = 0, tabsRaf = 0;
+function sideSoon() { if (!sideRaf) sideRaf = requestAnimationFrame(() => { sideRaf = 0; renderSide(); }); }
+function tabsSoon() { if (!tabsRaf) tabsRaf = requestAnimationFrame(() => { tabsRaf = 0; renderTabs(); }); }
+// Update one group row's status dot in place (no rebuild); state: 'working' | 'done' | ''.
+function sideDot(sid, state) {
+  const g = store.groups.find((x) => !x.auto && x.sessionIds.includes(sid)); if (!g) return;
+  const cb = document.querySelector(`#nav [data-side-group="${CSS.escape(g.id)}"] .t`)?.parentElement; if (!cb) return;
+  const busy = g.sessionIds.some((k) => working.has(k)), fin = !busy && g.sessionIds.some((k) => unread.has(k));
+  let d = cb.querySelector('.wdot'); if (!busy && !fin) return d?.remove();
+  if (!d) { d = el('span', 'wdot'); cb.querySelector('small.kind') ? cb.insertBefore(d, cb.querySelector('small.kind')) : cb.append(d); }
+  d.classList.toggle('done', fin);
+}
 function renderSide() {
   if (renaming) return;
   const nav = $('#nav'), act = store.tabs.find((t) => t.id === store.active), folded = store.sideSectionFolded ||= {}; nav.replaceChildren();
@@ -537,7 +550,7 @@ async function refreshTree() {
   tree = t; syncGroups();
   store.tabs = store.tabs.filter((x) => (x.kind === 'usage' || x.kind === 'settings' || ((x.kind === 'vault' || x.iid) && proj(x.pid)) || (x.kind === 'group' ? grp(x.gid) : sess(x.sid))));
   if (store.active && !store.tabs.some((x) => x.id === store.active)) activate(store.tabs[0]?.id ?? null);
-  renderSide(); renderTabs();
+  sideSoon(); tabsSoon();
   for (const p of panes.values()) updateHead(p);
   reconcile(); loadArts();
 }
@@ -2768,7 +2781,7 @@ addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey &
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'p')) { e.preventDefault(); palOpen(); } }, true);
 
 // ---------- live events ----------
-bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) { s.updated = m.at; renderSide(); } });
+bridge.on('chat:msg', (m) => { watchMessage(m); if (m.from === 'system' && m.failure) relayEmit('chat-error', { gid: store.groups.find((g) => g.sessionIds.includes(m.sessionId))?.id, sid: m.sessionId, at: m.at, text: m.text }); captureInput(m.sessionId, m); const p = panes.get(m.sessionId); if (p) addMsg(p, m); managementFrom(m.sessionId, m); spawnFrom(m.sessionId, m); vaultFrom(m.sessionId, m); scanMsg(m.sessionId, m); const s = sess(m.sessionId); if (s) s.updated = m.at; });
 bridge.on('agent:status', d => { if (!d?.sid) return; if (d.status) liveStatus.set(d.sid, `${disp(d.who)}: ${d.status}`); else liveStatus.delete(d.sid); const p = panes.get(d.sid); if (p) tick(p); });
 function onWorking(ids) {
   const next = new Set(Array.isArray(ids) ? ids : Object.keys(ids || {}));
@@ -2779,7 +2792,7 @@ function onWorking(ids) {
   for (const p of panes.values()) syncWork(p);
   drawLinks(); window.RelayDiscord?.notify();
   for (const sid of done) { onTurnDone(sid); if (!seen(sid)) { unread.add(sid); toast(sid); } if (store.sideMode === 'files') buildFiles(true); const p = panes.get(sid); if (p) call('chat:info', sid).then((i) => { p.info = i; syncMode(p); }); for (const k of cards.values()) k.load?.(); refreshLimits(); }
-  renderSide();
+  for (const sid of new Set([...done, ...next])) sideDot(sid);
 }
 bridge.on('sessions:working', onWorking);
 bridge.on('chat:mode', (d) => { const p = d && panes.get(d.sid); if (p) { p.info = { ...(p.info || {}), mode: d.mode }; syncMode(p); } });
