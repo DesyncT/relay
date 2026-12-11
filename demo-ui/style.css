@@ -691,9 +691,6 @@ dialog h3{font-size:var(--fs-4);font-weight:600;letter-spacing:-.02em;margin-bot
 .confirm{border-radius:14px}
 ::selection{background:color-mix(in srgb,var(--accent) 45%,transparent);color:inherit}
 .pane.busy::after{opacity:.8}
-#side>header b,.row.proj,.ph .tt{font-weight:400}
-#side>header b{font-size:19px}.row.proj{font-size:16px}.ph .tt{font-size:16px}
-.tx h1,.tx h2,.tx h3,.tx h4{font-weight:500}
 
 /* settings: editorial, boxless groups */
 .stwrap{max-width:1040px}

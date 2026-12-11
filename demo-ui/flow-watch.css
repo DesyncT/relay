@@ -180,3 +180,12 @@
 .fw-agent-activity:empty { display: none; }
 .fw-agent .fw-open-chat { justify-self: start; }
 .fw-agent-heading .fw-agent-name { flex: 1 1 auto; }
+
+/* redesign: calmer dialog, roomier header, softer status cards */
+.flow-watch { width: min(960px, 94vw); border-radius: 20px; border-color: var(--line); box-shadow: var(--shadow-pop); }
+.fw-head { min-height: 68px; padding: 16px 24px; background: var(--surface-raised); border-bottom-color: var(--line); }
+.fw-head h2 { font-size: 18px; letter-spacing: -.02em; }
+.fw-body { gap: 20px; padding: 24px; }
+.fw-body > label { font-size: var(--fs-3); font-weight: 500; }
+.fw-body select { min-height: 40px; border-radius: var(--r-ctl); }
+.fw-status { border-radius: 14px; border-left-width: 1px; padding: 16px 18px; }
