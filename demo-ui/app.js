@@ -199,7 +199,7 @@ async function spawnFrom(sid, m) {
     if (lead === D.lead && D.model) patch.chatModels = { [lead]: D.model };
     await call('sessions:update', c.id, patch);
     store.spawned[key] = c.id; H(G); assign(c.id, G); G.ownerLinks.push([sid, c.id]); awaiting.add(c.id); G.layout[c.id] = slotNext(G, G.layout[sid] || { x: 24, y: 24, w: 520, h: 480 }); save();
-    await refreshTree(); clearOverlaps(); drawLinks(); call('chat:send', c.id, task, [], {});
+    await refreshTree(); clearOverlaps(); linksSoon(); call('chat:send', c.id, task, [], {});
   }
 }
 // "@vault <bubble>: <path>" / "@note <bubble>: <text>" in an agent's final answer saves to this project's vault
@@ -291,12 +291,12 @@ function managementFrom(sid, m) {
           for(const o of plan.outputs){const id=uid();ids[o.name]='o:'+id;G.cards.push({id,type:'outputs',name:o.name});G.layout[ids[o.name]]=slotNext(G,G.layout[sid]||{x:24,y:24,w:340,h:380});}
           const next=G.flows.slice();
           for(const f of plan.conveyors){const flow={...f,id:f.id||Flow.stableId(ids[f.from]||f.from,ids[f.to]||f.to),from:ids[f.from]||f.from,to:ids[f.to]||f.to};if(f.gate&&!f.id)flow.gate={...f.gate,factory:key};const i=next.findIndex(x=>x.id===flow.id);if(i<0)next.push(flow);else next[i]=flow;}
-          G.flows=next;store.flow.pend={};persist();if(mg===G)reconcile();renderSide();drawLinks();
+          G.flows=next;store.flow.pend={};persist();if(mg===G)reconcile();renderSide();linksSoon();
         }
       });
       managementNotice(sid,'Applied '+batch.id+': '+result.applied.join('; ')+`. ${plan.run?'Requested work started.':'New machines are idle.'} Bio changes apply next turn.`);
     } catch(e) { managementNotice(sid,'Management failed: '+e.message); }
-    finally { await refreshTree();if(mg===G)reconcile();drawLinks(); }
+    finally { await refreshTree();if(mg===G)reconcile();linksSoon(); }
   });
   managementQueues.set(s.projectId,task);
   managementTurns.set(sid+':'+m.at,task);return task;
@@ -1187,7 +1187,7 @@ function reconcile() { // panes on screen == mounted group's sessions
   clearOverlaps(); reconcileFrames(); paintSel();
   if (mg?.mode && mg.mode !== 'canvas') applyMode();
   showEmpty();
-  drawLinks(); updRail();
+  linksSoon(); updRail();
 }
 function showEmpty() {
   const e = $('#empty'), none = !tree.projects.length; e.hidden = $('#canvas').hidden || (!none && panes.size + cards.size > 0); // only the active canvas view shows it, never over Settings, Artifacts, the Vault or a dialog's page
@@ -1225,14 +1225,14 @@ function dragBy(h, o) { // pointer-drag a handle: o.ok(e) gate, o.z() zoom, o.do
     h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
   });
 }
-let linkRaf = 0; const linkRO = new ResizeObserver(() => { if (!linkRaf) linkRaf = requestAnimationFrame(() => { linkRaf = 0; drawLinks(); }); });
+let linkRaf = 0; const linksSoon = () => { if (!linkRaf) linkRaf = requestAnimationFrame(() => { linkRaf = 0; drawLinks(); }); }; const linkRO = new ResizeObserver(linksSoon);
 function movable(p, head, id, alive) { // drag by header + persist resize, shared by chat panes and artifact cards (world coordinates)
   const G = p.G, root = p.root; let rsT = 0, gx = 0, gy = 0, grp = null;
   linkRO.observe(root); // re-route arrows whenever any box appears or changes size (new cards, growing chats)
-  dragBy(head, { ok: (e) => !(e.target.closest('button') || e.button || root.classList.contains('full') || cv.classList.contains('tile') || cv.classList.contains('space')), z: () => V().z, down: () => { ({ x: gx, y: gy } = G.layout[id]); grp = selGroup(G, id); }, start: () => H(G), move: (dx, dy) => { if (pref('snap')) { dx = Math.round((gx + dx) / 22) * 22 - gx; dy = Math.round((gy + dy) / 22) * 22 - gy; } const q = G.layout[id]; q.x = gx + dx; q.y = gy + dy; applyGeom(p); moveGroup(G, grp, dx, dy); if (!grp.it.length) clearOverlaps(id); drawLinks(); }, end: () => { clearOverlaps(id); drawLinks(); save(); } });
+  dragBy(head, { ok: (e) => !(e.target.closest('button') || e.button || root.classList.contains('full') || cv.classList.contains('tile') || cv.classList.contains('space')), z: () => V().z, down: () => { ({ x: gx, y: gy } = G.layout[id]); grp = selGroup(G, id); }, start: () => H(G), move: (dx, dy) => { if (pref('snap')) { dx = Math.round((gx + dx) / 22) * 22 - gx; dy = Math.round((gy + dy) / 22) * 22 - gy; } const q = G.layout[id]; q.x = gx + dx; q.y = gy + dy; applyGeom(p); moveGroup(G, grp, dx, dy); if (!grp.it.length) clearOverlaps(id); linksSoon(); }, end: () => { clearOverlaps(id); linksSoon(); save(); } });
   new ResizeObserver(() => {
     const g = G.layout[id]; if (!g || !alive() || root.classList.contains('full') || cv.classList.contains('tile') || cv.classList.contains('fs') || Date.now() < lockUntil) return; const w = root.offsetWidth, h = root.offsetHeight; if (!w || !h) return;
-    if (w !== g.w || h !== g.h) { if (!rsT) H(G); clearTimeout(rsT); rsT = setTimeout(() => (rsT = 0), 500); g.w = w; g.h = h; clearOverlaps(id); save(); drawLinks(); }
+    if (w !== g.w || h !== g.h) { if (!rsT) H(G); clearTimeout(rsT); rsT = setTimeout(() => (rsT = 0), 500); g.w = w; g.h = h; clearOverlaps(id); save(); linksSoon(); }
   }).observe(root);
 }
 function applyGeom(p) { const g = p.G.layout[p.sid || p.id]; if (g) for (const n of [p.root, p.fhs]) if (n) Object.assign(n.style, { left: g.x + 'px', top: g.y + 'px', width: g.w + 'px', height: g.h + 'px' }); }
@@ -1685,10 +1685,12 @@ function link(A, B, f = 0.5, paired = false, obstacles = []) { // f: where along
 }
 const svgEl = (t, at) => { const n = document.createElementNS('http://www.w3.org/2000/svg', t); for (const k in at) n.setAttribute(k, at[k]); return n; };
 // geometry from the element actually on screen (layout can lag behind a drag/resize); falls back to the saved layout
-const boxOf = (id) => { const n = (panes.get(id) || cards.get(id))?.root; return n && n.offsetWidth ? { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : mg.layout[id]; };
+let boxMemo = null; // one layout read per box per arrow pass: appending SVG between reads would force a reflow each time
+const boxOf = (id) => { if (boxMemo?.has(id)) return boxMemo.get(id); const b = boxOf0(id); boxMemo?.set(id, b); return b; };
+const boxOf0 = (id) => { const n = (panes.get(id) || cards.get(id))?.root; return n && n.offsetWidth ? { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : mg.layout[id]; };
 const hitRect = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const pathPoints = (d) => { const p = svgEl('path', { d }), n = p.getTotalLength(), k = Math.max(2, Math.ceil(n / 10)); return Array.from({ length: k + 1 }, (_, i) => p.getPointAtLength(n * i / k)); }; // sampled points of a route, for label placement
-function drawLinks() { laneCtx = { ports: [], segs: [] }; try { drawLinks0(); } finally { laneCtx = null; } }
+function drawLinks() { laneCtx = { ports: [], segs: [] }; boxMemo = new Map(); try { drawLinks0(); } finally { laneCtx = null; boxMemo = null; } }
 function drawLinks0() {
   const svg = $('#links'); svg.replaceChildren(); if (!mg) return;
   svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1 9 5 0 9 2.2 5z"/></marker></defs>';
@@ -1748,14 +1750,14 @@ function addFlow(G, from, to) {
   const card = (id) => sink(id) && G.cards.some((c) => artId(c) === id);
   if (!G || !to || to === from || !(G.sessionIds.includes(from) || (from.startsWith('pk:') && card(from))) || !(G.sessionIds.includes(to) || card(to))) return false;
   if (G.flows.some((f) => f.from === from && f.to === to)) return false;
-  H(G); G.flows.push({ id: uid(), from, to }); save(); drawLinks(); relayEmit('flow-added', { from, to }); return true;
+  H(G); G.flows.push({ id: uid(), from, to }); save(); linksSoon(); relayEmit('flow-added', { from, to }); return true;
 }
 function addSkillLink(G, from, to) {
   if (!G || !to || !G.sessionIds.includes(to) || !G.cards.some((c) => artId(c) === from)) return false;
   G.skillLinks ||= []; if (G.skillLinks.some((l) => l.from === from && l.to === to)) return false;
-  H(G); G.skillLinks.push({ id: uid(), from, to }); save(); drawLinks(); cards.get(from)?.render?.(); return true;
+  H(G); G.skillLinks.push({ id: uid(), from, to }); save(); linksSoon(); cards.get(from)?.render?.(); return true;
 }
-function delSkillLink(id) { if (!mg) return; H(mg); const l = (mg.skillLinks || []).find((x) => x.id === id); mg.skillLinks = (mg.skillLinks || []).filter((x) => x.id !== id); save(); drawLinks(); if (l) cards.get(l.from)?.render?.(); }
+function delSkillLink(id) { if (!mg) return; H(mg); const l = (mg.skillLinks || []).find((x) => x.id === id); mg.skillLinks = (mg.skillLinks || []).filter((x) => x.id !== id); save(); linksSoon(); if (l) cards.get(l.from)?.render?.(); }
 // Text added to each message a chat receives while skill cards are linked to it (hidden from the chat view by visibleUserText).
 function skillInstructions(sid) {
   const list = [];
@@ -1893,7 +1895,7 @@ function fillSkill(c, body) {
   c.render = () => { const n = (G.skillLinks || []).filter((l) => l.from === c.id && G.sessionIds.includes(l.to)).length; foot.textContent = n ? `Used by ${n} chat${n === 1 ? '' : 's'}` : 'Drag the right-hand handle onto chats that must use it'; };
   body.append(name, pick, text, foot); c.render();
 }
-function delFlow(id) { if (!mg) return; H(mg); mg.flows = mg.flows.filter((f) => f.id !== id); save(); drawLinks(); }
+function delFlow(id) { if (!mg) return; H(mg); mg.flows = mg.flows.filter((f) => f.id !== id); save(); linksSoon(); }
 function editFlow(G, f) {
   const d = el('dialog', 'flow-editor'), form = el('form'), condition = el('textarea'), prompt = el('textarea'), foot = el('div', 'mfoot');
   d.setAttribute('aria-label', 'Edit arrow'); form.noValidate = true; form.append(el('h3', '', `${nameOf(f.from)} → ${nameOf(f.to)}`));
@@ -1917,7 +1919,7 @@ function editFlow(G, f) {
     if (Number.isNaN(dl)) { err.textContent = 'Delay must be a whole number of seconds from 0 to 3600.'; return delay.focus(); }
     H(G); f.condition = condition.value.trim(); f.prompt = prompt.value.trim();
     for (const [k, v] of [['off', !active.checked], ['max', m], ['wait', join.value === 'each'], ['delay', dl]]) { if (v) f[k] = k === 'off' ? true : k === 'wait' ? 'each' : v; else delete f[k]; }
-    delete (store.flow.capped ||= {})[f.id]; store.flow.pend = {}; save(); drawLinks(); d.close();
+    delete (store.flow.capped ||= {})[f.id]; store.flow.pend = {}; save(); linksSoon(); d.close();
   };
   d.onclose = () => d.remove(); d.showModal(); condition.focus();
 }
@@ -2019,7 +2021,7 @@ function route(G, sid, at, text) {
   let paused = false, hitCap = null;
   for (const c of outgoing.capped || []) { const f = typeof c === 'object' ? c : G.flows.find(x => x.id === c); if (f) { (store.flow.capped ||= {})[f.id] = 1; hitCap ||= f; } }
   for (const o of outgoing) if (dispatch(G, sid, o)) paused = true;
-  if (hitCap) { const message = `Paused: arrow ${arrowName(hitCap)} reached its limit of ${hitCap.max} repeats. Review the results, then send a message to continue.`; (store.flow.paused ||= {})[sid] = message; flowPause(sid, message); drawLinks(); }
+  if (hitCap) { const message = `Paused: arrow ${arrowName(hitCap)} reached its limit of ${hitCap.max} repeats. Review the results, then send a message to continue.`; (store.flow.paused ||= {})[sid] = message; flowPause(sid, message); linksSoon(); }
   else if (paused) {
     const message = 'Paused after 12 automatic arrow steps. Review the results, then send a message to continue.';
     (store.flow.paused ||= {})[sid] = message; flowPause(sid, message);
@@ -2107,7 +2109,7 @@ function buildFrame(f) {
   rz.title = 'Resize'; bar.append(ft, helpBtn('frame'), more); root.append(bar, rz); $('#world').prepend(root); frames.set(f.id, o); let ms = [], b0 = null, grp = null;
   const ok = (e) => !e.button && !e.target.closest('input,button') && !cv.classList.contains('tile') && !cv.classList.contains('fs');
   dragBy(bar, { ok, z: () => V().z, down: () => { b0 = { x: o.f.x, y: o.f.y }; ms = members(G, o.f).map((k) => [k, G.layout[k].x, G.layout[k].y]); grp = selGroup(G, 'fr:' + o.f.id, ms.map(([k]) => k)); }, start: () => H(G),
-    move: (dx, dy) => { o.f.x = b0.x + dx; o.f.y = b0.y + dy; for (const [k, x, y] of ms) { G.layout[k].x = x + dx; G.layout[k].y = y + dy; applyGeom(panes.get(k) || cards.get(k)); } moveGroup(G, grp, dx, dy); paintFrame(o); drawLinks(); }, end: save });
+    move: (dx, dy) => { o.f.x = b0.x + dx; o.f.y = b0.y + dy; for (const [k, x, y] of ms) { G.layout[k].x = x + dx; G.layout[k].y = y + dy; applyGeom(panes.get(k) || cards.get(k)); } moveGroup(G, grp, dx, dy); paintFrame(o); linksSoon(); }, end: save });
   dragBy(rz, { ok, z: () => V().z, down: () => { b0 = { w: o.f.w, h: o.f.h }; }, start: () => H(G), move: (dx, dy) => { o.f.w = Math.max(160, b0.w + dx); o.f.h = Math.max(100, b0.h + dy); paintFrame(o); }, end: save });
   ft.ondblclick = () => renameFrame(o); bar.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); frameMenu(e, o); };
   return o;
@@ -2164,7 +2166,7 @@ const snap = (G) => JSON.stringify({ layout: G.layout, sessionIds: G.sessionIds,
 function H(G = mg, pre) { if (!G) return; const h = hs(G); h.u.push(pre || snap(G)); if (h.u.length > 100) h.u.shift(); h.r = []; updRail(); } // call BEFORE mutating
 function step(redo) {
   if (!mg) return; const h = hs(mg), from = redo ? h.r : h.u, to = redo ? h.u : h.r; if (!from.length) return;
-  to.push(snap(mg)); Object.assign(mg, JSON.parse(from.pop())); save(); reconcile(); for (const o of [...panes.values(), ...cards.values()]) applyGeom(o); drawLinks(); renderSide();
+  to.push(snap(mg)); Object.assign(mg, JSON.parse(from.pop())); save(); reconcile(); for (const o of [...panes.values(), ...cards.values()]) applyGeom(o); linksSoon(); renderSide();
 }
 
 // ---------- canvas view: pan / zoom / fit / full screen ----------
@@ -2317,12 +2319,12 @@ function chainSel() { // a -> b -> c by left-to-right position; refused when it 
   const G = mg, ids = chainable(); if (!G || ids.length < 2) return toastMsg('Select two or more chats first');
   const edges = G.flows.map((f) => [f.from, f.to]), reach = (a, b) => { const seen = new Set(), st = [a]; while (st.length) { const n = st.pop(); if (n === b) return true; if (seen.has(n)) continue; seen.add(n); for (const [x, y] of edges) if (x === n) st.push(y); } return false; };
   const add = []; for (let i = 0; i < ids.length - 1; i++) { const [a, b] = [ids[i], ids[i + 1]]; if (edges.some(([x, y]) => x === a && y === b)) continue; if (reach(b, a)) return toastMsg('Not connected: that would make a loop'); edges.push([a, b]); add.push([a, b]); }
-  if (!add.length) return toastMsg('Already connected'); H(G); for (const [a, b] of add) G.flows.push({ id: uid(), from: a, to: b }); save(); drawLinks(); relayEmit('flow-added', { chain: true }); toastMsg(`Connected ${add.length} arrow${add.length === 1 ? '' : 's'}`);
+  if (!add.length) return toastMsg('Already connected'); H(G); for (const [a, b] of add) G.flows.push({ id: uid(), from: a, to: b }); save(); linksSoon(); relayEmit('flow-added', { chain: true }); toastMsg(`Connected ${add.length} arrow${add.length === 1 ? '' : 's'}`);
 }
 function alignRow() { // same top edge, left to right in current order, 24px apart
   const G = mg, ks = G && !G.auto ? [...msel].filter((k) => G.layout[k]).sort((a, b) => G.layout[a].x - G.layout[b].x) : []; if (ks.length < 2) return toastMsg('Select two or more items first');
   H(G); let x = G.layout[ks[0]].x; const y = Math.min(...ks.map((k) => G.layout[k].y));
-  for (const k of ks) { const r = G.layout[k]; r.x = Math.round(x); r.y = y; x += r.w + 24; applyGeom(panes.get(k) || cards.get(k)); } save(); drawLinks();
+  for (const k of ks) { const r = G.layout[k]; r.x = Math.round(x); r.y = y; x += r.w + 24; applyGeom(panes.get(k) || cards.get(k)); } save(); linksSoon();
 }
 async function copySel() {
   const G = mg; if (!G) return; const dup = dupNext, tpl = tplNext; dupNext = false; tplNext = null;
@@ -2362,7 +2364,7 @@ async function pasteFlow(text, at) { // copied chats come back as new idle chats
     for (const f of clip.flows || []) if (ids[f.from] && ids[f.to]) G.flows.push({ ...f, id: uid(), from: ids[f.from], to: ids[f.to], ...(f.gate ? { gate: { ...f.gate, factory: (fac[f.gate.factory] ||= 'paste-' + uid()) } } : {}) });
     for (const l of clip.owners || []) if (l.every((k) => ids[k])) (G.ownerLinks ||= []).push(l.map((k) => ids[k]));
     for (const l of clip.skills || []) if (ids[l.from] && ids[l.to]) (G.skillLinks ||= []).push({ id: uid(), from: ids[l.from], to: ids[l.to] });
-    save(); await refreshTree(); if (mg === G) { reconcile(); setSel([...Object.values(ids), ...fr.map((f) => 'fr:' + f.id)]); } renderSide(); drawLinks();
+    save(); await refreshTree(); if (mg === G) { reconcile(); setSel([...Object.values(ids), ...fr.map((f) => 'fr:' + f.id)]); } renderSide(); linksSoon();
     toastMsg(`Pasted ${Object.keys(ids).length + fr.length} items`); return { ids };
   } catch (err) { save(); toastMsg('Paste failed: ' + err.message); } finally { pasting = false; }
 }
@@ -2454,7 +2456,7 @@ $('#canvas').addEventListener('contextmenu', (e) => {
 function arrange() {
   if (!mg) return; H(mg); const per = Math.max(1, Math.floor(($('#canvas').clientWidth - 24) / 544)); let i = 0;
   for (const [sid, o] of [...panes, ...cards]) { Object.assign(mg.layout[sid], { x: 24 + (i % per) * 544, y: 24 + Math.floor(i / per) * 504, w: o.a ? 380 : 520, h: o.a ? 300 : 480 }); applyGeom(o); i++; }
-  save(); drawLinks(); 
+  save(); linksSoon(); 
 }
 
 // ---------- top bar ----------
@@ -2896,7 +2898,7 @@ function onWorking(ids) {
   for (const sid of next) if (!working.has(sid)) watchStart(sid);
   const done = [...working].filter((s) => !next.has(s)); working = next;
   for (const p of panes.values()) syncWork(p);
-  drawLinks(); window.RelayDiscord?.notify();
+  linksSoon(); window.RelayDiscord?.notify();
   for (const sid of done) { onTurnDone(sid); if (!seen(sid)) { unread.add(sid); toast(sid); } if (store.sideMode === 'files') buildFiles(true); const p = panes.get(sid); if (p) call('chat:info', sid).then((i) => { p.info = i; syncMode(p); }); for (const k of cards.values()) k.load?.(); refreshLimits(); }
   for (const sid of new Set([...done, ...next])) sideDot(sid);
 }
