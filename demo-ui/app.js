@@ -2666,22 +2666,27 @@ async function secSkills(box) {
 }
 
 window.RelayVisual && window.RelayVisual.apply();
+function stRow(label, help, ctl) { // shared settings row: label + description stacked left, control centred right
+  const row = el('div', 'stsetting'), info = el('div', 'stsetting-info stname'), l = el('span', '', label); l.id = 'st-' + label.toLowerCase().replace(/W+/g, '-');
+  info.append(l); if (help) info.append(el('p', 'sthelp', help)); ctl.setAttribute('aria-labelledby', l.id); row.append(info, ctl); return row;
+}
 function secAppearance(box) {
-  box.append(stHead('Appearance', 'Theme and accent color. Saved on this device.'));
-  const mode = lsGet('relay.theme', 'dark'), seg = el('div', 'seg2 stseg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Theme');
+  box.append(stHead('Appearance', 'Theme, accent colour and how the canvas looks. Saved on this device.'));
+  const mode = lsGet('relay.theme', 'dark'), seg = el('div', 'seg2 stseg'); seg.setAttribute('role', 'group');
   for (const [id, n] of [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']]) {
     const b = el('button', id === mode ? 'on' : '', n); b.dataset.theme = id; b.setAttribute('aria-pressed', id === mode);
     b.onclick = () => { lsSet('relay.theme', id); applyTheme(); for (const x of seg.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); } }; seg.append(b);
   }
-  const acc = lsGet('relay.accent', ''), sw = el('div', 'stsw'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Accent color');
+  const acc = lsGet('relay.accent', ''), sw = el('div', 'stsw'); sw.setAttribute('role', 'group');
   for (const [n, c] of ACCENTS) {
     const b = el('button', 'swatch' + (c === acc ? ' on' : '')); b.dataset.accent = c; b.title = n; b.setAttribute('aria-label', n); b.setAttribute('aria-pressed', c === acc); if (c) b.style.background = c; else b.classList.add('def');
     b.onclick = () => { lsSet('relay.accent', c); applyTheme(); for (const x of sw.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); } }; sw.append(b);
   }
-  box.append(el('span', 'stlbl', 'Theme'), seg, el('span', 'stlbl', 'Accent'), sw);
-  window.RelayVisual && window.RelayVisual.mountControls(box);
-  const gl = el('label', 'stsetting'), gc = el('input'); gc.type = 'checkbox'; gc.checked = window.RelayExt.game.on(); gc.onchange = () => window.RelayExt.game.set(gc.checked);
-  gl.append(gc, el('span', 'stname', ' Game mode (XP, levels and achievements; cosmetic only, never locks a feature)')); box.append(el('span', 'stlbl', 'Game mode'), gl);
+  const g1 = el('section', 'stgroup'); g1.append(el('h3', 'stgh', 'Appearance'), stRow('Theme', 'Dark, light, or follow your system.', seg), stRow('Accent', 'Used for buttons, focus and highlights.', sw)); box.append(g1);
+  window.RelayVisual && window.RelayVisual.mountControls(box, stRow);
+  const gc = el('button', 'stswitch'); gc.type = 'button'; gc.setAttribute('role', 'switch'); gc.setAttribute('aria-checked', String(!!window.RelayExt.game.on()));
+  gc.onclick = () => { const on = gc.getAttribute('aria-checked') !== 'true'; window.RelayExt.game.set(on); gc.setAttribute('aria-checked', String(on)); };
+  const g2 = el('section', 'stgroup'); g2.append(el('h3', 'stgh', 'Game mode'), stRow('Game mode', 'XP, levels and achievements. Cosmetic only, never locks a feature.', gc)); box.append(g2);
 }
 
 async function discordInfo() {

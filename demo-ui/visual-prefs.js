@@ -21,20 +21,20 @@ window.RelayVisual = (() => {
     set('data-vp-bg', p.bg !== 'plain', p.bg);
     return p;
   }
-  function mountControls(box) {
+  function mountControls(box, stRow) {
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-    const form = mk('div', 'stform vp-form'); box.append(mk('span', 'stlbl', 'Canvas and chat'), form);
+    const form = mk('section', 'stgroup'); form.append(mk('h3', 'stgh', 'Canvas and chat')); box.append(form);
     for (const id of Object.keys(OPTS)) {
-      const [label, help, choices] = OPTS[id], row = mk('div', 'stsetting'), name = mk('span', 'stname', label), grp = mk('div', id === 'arrow' ? 'stsw' : 'seg2 stseg'), reset = mk('button', 'streset', 'Reset'), h = mk('p', 'sthelp', help);
-      grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', label); grp.dataset.vp = id; reset.type = 'button'; reset.setAttribute('aria-label', `Reset ${label.toLowerCase()}`); name.id = 'vp-' + id;
+      const [label, help, choices] = OPTS[id], grp = mk('div', id === 'arrow' ? 'stsw' : 'seg2 stseg'), reset = mk('button', 'streset', 'Reset');
+      grp.setAttribute('role', 'group'); grp.dataset.vp = id; reset.type = 'button'; reset.setAttribute('aria-label', 'Reset ' + label.toLowerCase());
       const sync = () => { const cur = read()[id]; for (const b of grp.children) { const on = b.dataset.value === cur; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } reset.disabled = cur === def(id); };
       for (const [v, t] of choices) {
-        const b = mk('button', id === 'arrow' && v ? 'swatch' : '', id === 'arrow' && v ? '' : t); b.type = 'button'; b.dataset.value = v; b.title = t; b.setAttribute('aria-label', t);
-        if (id === 'arrow') { if (v) b.style.background = `var(--${v})`; else b.classList.add('swatch', 'def'); }
+        const sw = id === 'arrow', b = mk('button', sw ? 'swatch' : '', sw ? '' : t); b.type = 'button'; b.dataset.value = v; b.title = t; b.setAttribute('aria-label', t);
+        if (sw) { if (v) b.style.background = 'var(--' + v + ')'; else b.classList.add('def'); }
         b.onclick = () => { write({ ...read(), [id]: v }); apply(); for (const s of form.querySelectorAll('[data-vp]')) s.sync(); }; grp.append(b);
       }
       grp.sync = sync; reset.onclick = () => { write({ ...read(), [id]: def(id) }); apply(); for (const s of form.querySelectorAll('[data-vp]')) s.sync(); };
-      sync(); row.append(name, grp, reset, h); form.append(row);
+      sync(); const row = stRow(label, help, grp); row.append(reset); form.append(row);
     }
   }
   return { apply, mountControls, prefs: read, OPTS };
