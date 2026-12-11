@@ -329,6 +329,38 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 :root.light dialog{box-shadow:0 4px 12px #0002}:root.light dialog::backdrop{background:#0004}
 :root.light .confirm.over{box-shadow:0 4px 12px #0002}
 
+/* Surface palettes. Accent and activity colors are intentionally separate. */
+:root[data-palette="ocean"]{
+  --bg:#17212B;--side:#121A22;--panel:#1C2934;--card:#263743;--line:#344956;--line-strong:#526776;
+  --text:#ECF3F7;--text-2:#C0CFD8;--mute:#95A7B2;--muted:#9FB0BB;--dim:#748B99;
+  --hover:#263541;--select:#30424E;--field:#141E27;--surface-raised:#202E39;--glass:#1C2934;--glass-hi:#273742;--edge:#FFFFFF16;--edge-hi:#FFFFFF27;
+}
+:root[data-palette="violet"]{
+  --bg:#211D29;--side:#191620;--panel:#282332;--card:#312B3C;--line:#40384D;--line-strong:#5B5068;
+  --text:#F0ECF5;--text-2:#CBC2D6;--mute:#ABA0B8;--muted:#B7AFC3;--dim:#827891;
+  --hover:#302A39;--select:#3A3345;--field:#1B1722;--surface-raised:#2D2737;--glass:#282332;--glass-hi:#312B3C;--edge:#FFFFFF16;--edge-hi:#FFFFFF28;
+}
+:root[data-palette="forest"]{
+  --bg:#1D2520;--side:#151C17;--panel:#252F28;--card:#2E3A31;--line:#3B4B3F;--line-strong:#536858;
+  --text:#EAF1EB;--text-2:#C2D0C5;--mute:#96A99A;--muted:#A3B4A7;--dim:#738778;
+  --hover:#2D382F;--select:#354438;--field:#19221C;--surface-raised:#29352D;--glass:#252F28;--glass-hi:#2E3A31;--edge:#FFFFFF14;--edge-hi:#FFFFFF25;
+}
+:root.light[data-palette="ocean"]{
+  --bg:#F2F6F9;--side:#E8EEF3;--panel:#FBFDFE;--card:#E7EEF4;--line:#D3DEE6;--line-strong:#B9C9D3;
+  --text:#1D2B36;--text-2:#465966;--mute:#617580;--muted:#637984;--dim:#718692;
+  --hover:#E5EDF2;--select:#DDE7EE;--field:#FFFFFF;--surface-raised:#FFFFFF;--glass:#FBFDFE;--glass-hi:#FFFFFF;--edge:#102B3B20;--edge-hi:#102B3B35;
+}
+:root.light[data-palette="violet"]{
+  --bg:#F6F3F9;--side:#EEE9F3;--panel:#FEFCFF;--card:#EEE9F4;--line:#DED6E7;--line-strong:#C5B9D2;
+  --text:#2A2432;--text-2:#52485F;--mute:#6D6379;--muted:#756A82;--dim:#81758D;
+  --hover:#EBE5F1;--select:#E3DCEC;--field:#FFFFFF;--surface-raised:#FFFFFF;--glass:#FEFCFF;--glass-hi:#FFFFFF;--edge:#321F4820;--edge-hi:#321F4835;
+}
+:root.light[data-palette="forest"]{
+  --bg:#F2F6F2;--side:#E8EFE8;--panel:#FCFEFC;--card:#E7EFE7;--line:#D1DED2;--line-strong:#B8CABB;
+  --text:#213026;--text-2:#485A4B;--mute:#637667;--muted:#6D7F70;--dim:#78897B;
+  --hover:#E3ECE4;--select:#D9E5DB;--field:#FFFFFF;--surface-raised:#FFFFFF;--glass:#FCFEFC;--glass-hi:#FFFFFF;--edge:#183A201C;--edge-hi:#183A2030;
+}
+
 /* Settings tab */
 .stwrap{flex:1;min-height:0;display:flex;max-width:1100px;width:100%;margin:0 auto}
 .stnav{width:190px;flex:none;display:flex;flex-direction:column;gap:2px;padding:24px 12px}
