@@ -814,14 +814,14 @@ function buildVault(t) {
   const c = el('div', 'vcv'), w = el('div', 'vworld'), svg = svgEl('svg', { class: 'vlinks', 'aria-hidden': 'true' }), rail = el('div', 'vrail'), zl = el('div', 'vzoom', '100%'), empty = el('p', 'vempty', 'Drop files or right-click to add a bubble');
   rail.setAttribute('role', 'toolbar'); rail.setAttribute('aria-label', 'Vault canvas controls'); w.append(svg); c.append(w, empty, rail); v.append(c);
   // plain-language guide: what the vault is and how to fill it (collapsible, remembered)
-  const guide = el('div', 'vguide'), gx = el('button', 'vg-x', store.vaultGuideHidden ? 'What is this?' : 'Hide');
+  const gh = () => store.vaultGuideHidden !== false, guide = el('div', 'vguide'), gx = el('button', 'vg-x', gh() ? 'What is this?' : 'Hide');
   const gb = el('div', 'vg-b');
   gb.append(el('b', '', 'Vault: what agents in this project remember'),
     el('p', '', 'Everything here is summarised into every agent prompt in this project, so they know your files, images and notes without you re-explaining.'),
     el('p', '', 'Bubbles are topics (Brand, Research...). Drop files on a bubble, click a bubble to write notes, or use "Save to vault" on any artifact. Agents can save here too.'));
   const lg = el('div', 'vg-l'); for (const [k, t2] of [['bubble', 'Bubble (topic)'], ['folder', 'Folder'], ['file', 'File'], ['note', 'Note']]) { const i = el('span', 'vg-i ' + k); i.append(ic(k === 'bubble' ? 'bubbles' : k)); lg.append(i, el('span', '', t2)); }
-  gb.append(lg); gb.hidden = !!store.vaultGuideHidden;
-  gx.onclick = () => { store.vaultGuideHidden = !store.vaultGuideHidden; gb.hidden = store.vaultGuideHidden; gx.textContent = store.vaultGuideHidden ? 'What is this?' : 'Hide'; save(); };
+  gb.append(lg); gb.hidden = !!gh();
+  gx.onclick = () => { store.vaultGuideHidden = !gh(); gb.hidden = gh(); gx.textContent = gh() ? 'What is this?' : 'Hide'; save(); };
   guide.append(gb, gx); c.append(guide);
   let data = { bubbles: [] }, open = null, hintB = null, hintN = null;
   const gn = new Map(), edges = new Map(), sim = { alpha: 0, raf: 0 }; // gn: node id -> {x,y,vx,vy,r,m,pinned,...}; edges: "a|b" -> {a,b,len,line}

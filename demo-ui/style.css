@@ -748,3 +748,9 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 @keyframes menu{from{opacity:0;transform:scale(.97) translateY(-3px)}}
 .row,.stnav button,.stitem,.pick,.chip,.ico{transition:background var(--t1) var(--ease),color var(--t1) var(--ease),border-color var(--t1) var(--ease)}
 .pane{transition:border-color var(--t2) var(--ease),box-shadow var(--t2) var(--ease),opacity var(--t2) var(--ease)}
+
+/* redesign: vault + artifacts */
+.vg-x{padding:5px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--text-2);font-size:var(--fs-2)}
+.vg-b{border-radius:16px;box-shadow:var(--lift);padding:16px 18px}
+.vrail{background:var(--surface-raised);border:1px solid var(--line);box-shadow:var(--lift);padding:6px}
+.vempty{font-size:var(--fs-3);color:var(--dim)}
