@@ -1,7 +1,7 @@
 // Focused canvas arrow/activity checks. Uses isolated data and no AI provider calls.
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-arrows-')), project = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-arrow-project-'));
-const port = 9587;
+const port = 30000 + Math.floor(Math.random() * 10000);
 const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, seq = 0; const pending = new Map();
@@ -27,10 +27,25 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
    await ev("document.querySelector('#watch-flow').focus();document.querySelector('#watch-flow').scrollIntoView({block:'nearest',inline:'center'})");
    const pos=await ev("(()=>{const r=document.querySelector('#watch-flow').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
    assert(pos.x>=0&&pos.x<=width,'Watch control can be brought into view');
-   await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:pos.x,y:pos.y,button:'left',clickCount:1});
-   await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:pos.x,y:pos.y,button:'left',clickCount:1});
+   await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:pos.x,y:pos.y,button:'left',buttons:1,clickCount:1});
+   await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:pos.x,y:pos.y,button:'left',buttons:0,clickCount:1});
    await until("!!document.querySelector('.flow-watch[open]')");
    await ev('watchDialog.close()');
+   const stateView=await ev("(()=>{const p=[...panes.values()][0],s=p.sessionState.getBoundingClientRect(),i=p.stateIcon.getBoundingClientRect(),l=p.stateLabel.getBoundingClientRect();return {display:getComputedStyle(p.sessionState).display,height:s.height,sameLine:Math.abs(i.top-l.top)<3,role:p.sessionState.getAttribute('role'),label:p.stateLabel.textContent}})()");
+   assert(['flex','inline-flex'].includes(stateView.display),'session state stays in a compact chip');
+   assert(stateView.height<=22&&stateView.sameLine,`session state icon and label stay on one line: ${JSON.stringify(stateView)}`);
+   assert.equal(stateView.role,'status','session state is announced accessibly');
+   await ev("(()=>{const p=[...panes.values()][0];working.add(p.sid);syncSessionState(p)})()");
+   assert.deepStrictEqual(await ev("(()=>{const p=[...panes.values()][0];return [p.root.dataset.sessionState,p.stateLabel.textContent]})()"),['working','Working'],'working state is visible');
+   await ev("(()=>{const p=[...panes.values()][0],e=sessionEvidence(p.sid);working.delete(p.sid);e.pendingAt=Date.now();syncSessionState(p)})()");
+   assert.deepStrictEqual(await ev("(()=>{const p=[...panes.values()][0];return [p.root.dataset.sessionState,p.stateLabel.textContent]})()"),['waiting','Needs input'],'waiting state is visible');
+   await ev("(()=>{const p=[...panes.values()][0],e=sessionEvidence(p.sid);e.pendingAt=0;e.error={at:Date.now(),turnAt:e.turnAt};syncSessionState(p)})()");
+   assert.deepStrictEqual(await ev("(()=>{const p=[...panes.values()][0];return [p.root.dataset.sessionState,p.stateLabel.textContent]})()"),['error','Error'],'error state is visible');
+   await ev("(()=>{const p=[...panes.values()][0];sessionEvidence(p.sid).error=null;syncSessionState(p)})()");
+   assert.deepStrictEqual(await ev("(()=>{const p=[...panes.values()][0];return [p.root.dataset.sessionState,p.stateLabel.textContent]})()"),['idle','Idle'],'idle state restores');
+   const base=await ev("getComputedStyle([...panes.values()][0].root.querySelector('.comp')).borderColor");
+   await ev("[...panes.values()][0].ta.focus()");
+   assert.notEqual(await ev("getComputedStyle([...panes.values()][0].root.querySelector('.comp')).borderColor"),base,'composer focus changes its border');
    const bounds=await ev("[...document.querySelectorAll('#rail>*')].map(b=>{const r=b.getBoundingClientRect();return {x:r.x,right:r.right,width:r.width}}).filter(r=>r.width).sort((a,b)=>a.x-b.x)");
    for(let i=1;i<bounds.length;i++)assert(bounds[i].x>=bounds[i-1].right-1,'toolbar controls never overlap');
    if(width===1400||width===480){const shot=await cdp('Page.captureScreenshot');fs.writeFileSync(path.join(os.tmpdir(),'relay-toolbar-'+width+'.png'),Buffer.from(shot.data,'base64'));}

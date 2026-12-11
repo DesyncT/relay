@@ -1,7 +1,7 @@
 // Missing-data Input card: focused Electron integration check. node demo-ui/check-inputs.js
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..'), data = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-card-full-')), project = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-card-full-project-'));
-const port = 9555, shot = process.env.RELAY_INPUT_SHOT || path.join(data, 'cards.png');
+const port = 30000 + Math.floor(Math.random() * 10000), shot = process.env.RELAY_INPUT_SHOT || path.join(data, 'cards.png');
 const app = spawn(require('electron'), [root, `--remote-debugging-port=${port}`, '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], { stdio: 'ignore', env: { ...process.env, RELAY_UI: 'demo-ui/index.html', RELAY_TEST_DATA_DIR: data, RELAY_TEST_PICK: project } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, seq = 0; const pending = new Map();
@@ -41,6 +41,13 @@ const key = (k, code) => cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key
     await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     assert.strictEqual(await ev('fsId'),null,'Escape exits fullscreen');
   }
+  await ev(`(()=>{const p=panes.get(a),body=Array.from({length:24},(_,i)=>'Full screen wheel scroll sample '+i+' '+('scrollable chat content '.repeat(18))).join('\\n\\n');for(let i=0;i<24;i++)addMsg(p,{from:'codex',text:body.slice(i*80,(i+1)*80)+' '+('chat content '.repeat(10)),at:Date.now()+i});p.log.scrollTop=0;showFull(a)})()`);
+  await until('panes.get(a).log.scrollHeight>panes.get(a).log.clientHeight+120');
+  const wheelPoint=await ev("(()=>{const r=panes.get(a).log.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}})()"), canvasScroll=await ev('cv.scrollTop');
+  await cdp('Input.dispatchMouseEvent',{type:'mouseWheel',x:wheelPoint.x,y:wheelPoint.y,deltaX:0,deltaY:360}); await sleep(120);
+  assert(await ev('panes.get(a).log.scrollTop>0'),'wheel scrolls the open chat in fullscreen');
+  assert.strictEqual(await ev('cv.scrollTop'),canvasScroll,'fullscreen wheel does not scroll the canvas');
+  console.log('ok fullscreen wheel scrolls chat content without moving the canvas');
   console.log('ok fullscreen: all 9 card types, header button, expand, toggle exit, Escape, unchanged layout');
   app.kill();process.exit(0);
 })().catch(e=>{console.error(e);app.kill();process.exit(1)});
