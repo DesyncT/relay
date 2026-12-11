@@ -691,3 +691,6 @@ dialog h3{font:400 22px/1.25 var(--serif);letter-spacing:-.01em;margin-bottom:16
 .confirm{border-radius:14px}
 ::selection{background:color-mix(in srgb,var(--accent) 45%,transparent);color:inherit}
 .pane.busy::after{opacity:.8}
+#side>header b,.row.proj,.ph .tt{font-weight:400}
+#side>header b{font-size:19px}.row.proj{font-size:16px}.ph .tt{font-size:16px}
+.tx h1,.tx h2,.tx h3,.tx h4{font-weight:500}
