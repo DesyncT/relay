@@ -3,6 +3,7 @@
 window.RelayVisual = (() => {
   const KEY = 'relay.visual', root = document.documentElement;
   const OPTS = { // id: [label, help, [[value, label], ...]]; the first value is the default
+    palette: ['Theme style', 'Full colour set for surfaces, text and accent. The Accent above still overrides it.', [['', 'Claude'], ['graphite', 'Graphite'], ['midnight', 'Midnight'], ['forest', 'Forest'], ['mono', 'Mono']]],
     density: ['Chat density', 'How much space chat messages take.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]],
     arrow: ['Arrow colour', 'Colour of the arrows between chats.', [['', 'Default'], ['accent', 'Accent'], ['ok', 'Green'], ['text-2', 'Light']]],
     line: ['Arrow line', 'Solid or dashed.', [['solid', 'Solid'], ['dashed', 'Dashed']]],
@@ -19,6 +20,7 @@ window.RelayVisual = (() => {
     set('data-vp-line', p.line !== 'solid', p.line);
     set('data-vp-width', p.width !== 'normal', p.width);
     set('data-vp-bg', p.bg !== 'plain', p.bg);
+    set('data-palette', !!p.palette, p.palette);
     return p;
   }
   function mountControls(box, stRow) {

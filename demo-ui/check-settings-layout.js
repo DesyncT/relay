@@ -45,4 +45,18 @@ const fixture = `(()=>{const box=document.querySelector('#settingsview .stbox');
   await ev("document.querySelector('#settingsview .stnav [data-sec=appearance]').click()"); await until("document.querySelector('[data-theme=light]')", 'appearance');
   for (const t of ['light', 'system', 'dark']) { await ev(`document.querySelector('[data-theme=${t}]').click()`); await sleep(100); }
   assert(await ev("!!document.querySelector('#settingsview .stbox[data-sec=appearance] [data-theme=light]')"), 'theme buttons still present'); console.log('ok theme buttons still respond');
+  assert.deepStrictEqual(await ev("[...document.querySelectorAll('[data-vp=palette] button')].map(b=>b.dataset.value)"), ['', 'graphite', 'midnight', 'forest', 'mono'], 'all surface palettes are selectable');
+  const surfaces=[]; let accent;
+  for (const value of ['graphite', 'midnight', 'forest', 'mono', '']) {
+    await ev(`document.querySelector('[data-vp=palette] [data-value=${JSON.stringify(value)}]').click()`);
+    assert.strictEqual(await ev('RelayVisual.prefs().palette'), value, 'palette selection persists');
+    assert.strictEqual(await ev("document.documentElement.getAttribute('data-palette')"), value || null, 'palette applies to the root');
+    surfaces.push(await ev("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()"));
+    const nowAccent=await ev("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"); accent ??= nowAccent; if (value) assert.notStrictEqual(nowAccent,accent,'theme style carries its own accent');
+  }
+  assert.equal(new Set(surfaces).size,5,'each dark palette changes the surface colors');
+  await ev("document.querySelector('[data-theme=light]').click()"); await sleep(100);
+  await ev("document.querySelector('[data-vp=palette] [data-value=graphite]').click()");
+  assert.strictEqual(await ev("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()"),'#F4F5F7','light palette uses its light surface colors');
+  console.log('ok surface palettes: Claude, Graphite, Midnight, Forest and Mono; dark/light values, persistence and own accent');
 })().then(() => { app.kill(); process.exit(0); }).catch(e => { console.error('FAIL', e.message); app.kill(); process.exit(1); });
