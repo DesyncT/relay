@@ -217,7 +217,7 @@ kbd{font:11px var(--mono);background:var(--panel);border:1px solid var(--line);b
 .row.fnode svg.i{width:14px;height:14px;color:var(--muted)}.row.fnode.dir.collapsed svg.i:first-child{transform:rotate(-90deg)}.row.fnode{font-size:var(--fs-3)}
 .picks{display:flex;gap:2px;min-width:0}.pick{font-size:var(--fs-2);color:var(--mute);padding:3px 7px;border-radius:var(--r-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}.pick:hover,.pick:focus-visible{background:var(--select);color:var(--text)}.pick::after{content:"";display:inline-block;margin-left:5px;vertical-align:2px;border:3.5px solid transparent;border-top-color:currentColor;border-bottom:0}
 svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;margin-right:6px}svg.logo.claude{fill:var(--brand)}.pick{display:inline-flex;align-items:center}#menu button{display:flex;align-items:center}
-#canvas.fs.strip .pane.full{width:calc(100% - 232px)!important}#canvas.fs .pane:not(.full){visibility:visible;left:auto!important;right:16px;top:calc(16px + var(--i,0) * 150px)!important;width:600px!important;height:420px!important;transform:scale(.33);transform-origin:top right;cursor:pointer;resize:none;z-index:5}#canvas.fs .pane:not(.full) *{pointer-events:none}#canvas.fs .pane:not(.full):hover{border-color:var(--accent)}#canvas.fs .card:not(.full){visibility:hidden}#canvas.fs{overflow-y:auto}
+#canvas.fs.strip .pane.full{width:calc(100% - 232px)!important}#canvas.fs .pane:not(.full){visibility:visible;left:auto!important;right:16px;top:calc(16px + var(--i,0) * 150px - var(--so,0px))!important;width:600px!important;height:420px!important;transform:scale(.33);transform-origin:top right;cursor:pointer;resize:none;z-index:5}#canvas.fs .pane:not(.full) *{pointer-events:none}#canvas.fs .pane:not(.full):hover{border-color:var(--accent)}#canvas.fs .card:not(.full){visibility:hidden}#canvas.fs{overflow-y:auto}
 
 /* ---------- motion (all gated by the prefers-reduced-motion rule above) ---------- */
 @keyframes pop{from{opacity:0;transform:scale(.96)}}
@@ -672,7 +672,7 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 .btn,.ico,.chip,#rail button{min-height:24px}.ico{min-width:24px}
 .btn:hover:not(:disabled),.ico:hover:not(:disabled){background:var(--hover)}.btn:active:not(:disabled),.ico:active:not(:disabled){background:var(--select)}
 .btn.go:hover:not(:disabled){background:var(--accent);filter:brightness(1.08)}
-:is(input,textarea,select,button,[tabindex]:not(#canvas)):focus-visible{outline:2px solid var(--accent)!important;outline-offset:1px}
+:where(input,textarea,select,button,[tabindex]:not(#canvas)):focus-visible{outline:2px solid var(--accent)!important;outline-offset:1px}
 button,.btn,.pane,.card,a{transition-duration:var(--t1)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 .btn.danger:hover:not(:disabled){background:color-mix(in srgb,var(--negative) 14%,transparent)}
@@ -862,3 +862,5 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 
 /* The composer box shows focus itself; no second ring on its text field */
 .comp textarea:focus,.comp textarea:focus-visible{outline:none!important;box-shadow:none!important}
+/* Full screen: leave room for the bottom toolbar */
+#canvas.fs .pane.full{height:calc(100% - 72px)!important}

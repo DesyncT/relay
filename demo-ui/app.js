@@ -2241,11 +2241,16 @@ cv.addEventListener('pointerdown', (e) => { // drag empty canvas to pan (Space+d
   let moved = false; const mv = (ev) => { moved = true; v.x = ev.clientX - x0; v.y = ev.clientY - y0; applyView(); }, up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); cv.classList.remove('pan'); if (!moved && !space) setSel([]); save(); };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }, true);
+let stripScroll = 0;
 cv.addEventListener('wheel', (e) => {
   if (!mg || e.target.closest('#rail,#mini,#help')) return;
   if (cv.classList.contains('fs')) { // full screen: the wheel scrolls the open chat, never the canvas behind it
     const own = e.target.closest('.log,.code,textarea,.orows,.otx,.ofx,.pnl'), strip = e.target.closest('.pane:not(.full),.card:not(.full)');
-    if (strip || (own && own.scrollHeight > own.clientHeight)) return;
+    if (strip) { // the side column of other chats scrolls on its own
+      e.preventDefault(); const n = cv.querySelectorAll('.pane:not(.full)').length, max = Math.max(0, n * 150 + 32 - cv.clientHeight);
+      stripScroll = Math.min(max, Math.max(0, stripScroll + e.deltaY)); cv.style.setProperty('--so', stripScroll + 'px'); return;
+    }
+    if (own && own.scrollHeight > own.clientHeight) return;
     e.preventDefault(); const log = (panes.get(fsId) || cards.get(fsId))?.root.querySelector('.log'); if (log) log.scrollTop += e.deltaY; return;
   }
   if (cv.classList.contains('tile')) return;
