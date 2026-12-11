@@ -779,12 +779,14 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 /* Session activity colors stay distinct from the user-selected accent. */
 .pane:is(.busy,[data-state="working"],[data-session-state="working"]) { border-top:2px solid var(--activity-work); }
 .pane:is(.waiting,[data-state="waiting"],[data-session-state="waiting"]) { border-top:2px solid var(--activity-wait); }
-.pane:is(.err,[data-state="failed"],[data-session-state="failed"]) { border-top:2px solid var(--activity-error); }
+.pane:is(.err,[data-state="error"],[data-session-state="error"],[data-state="failed"],[data-session-state="failed"]) { border-top:2px solid var(--activity-error); }
 .pane:is(.paused,[data-state="paused"],[data-session-state="paused"]) { border-top:2px solid var(--activity-paused); }
 .pane:is([data-state="working"],[data-session-state="working"]) .ph::before { background:var(--activity-work); box-shadow:0 0 6px var(--activity-work); }
 .pane:is([data-state="waiting"],[data-session-state="waiting"]) .ph::before { background:var(--activity-wait); }
-.pane:is([data-state="failed"],[data-session-state="failed"]) .ph::before { background:var(--activity-error); }
+.pane:is([data-state="error"],[data-session-state="error"],[data-state="failed"],[data-session-state="failed"]) .ph::before { background:var(--activity-error); }
 .pane:is([data-state="paused"],[data-session-state="paused"]) .ph::before { background:var(--activity-paused); }
+.pane[data-session-state="idle"] { border-top:1px solid var(--line); }
+.pane[data-session-state="idle"] .ph::before { background:var(--light-idle); box-shadow:0 0 0 2px var(--edge); }
 
 .stsw { flex-wrap:wrap; gap:7px; }
 .stsw .accent-choice { display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:4px 10px; border:1px solid var(--line); border-radius:var(--r-ctl); background:var(--panel); color:var(--text-2); font-size:var(--fs-2); }
