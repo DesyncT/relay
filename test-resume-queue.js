@@ -90,6 +90,7 @@ try {
   const project=disk.addProject(diskRoot,'Restart queue'),session=disk.createSession(project.id,'Restart queue');
   const original={id:'q-persisted',text:'Next task',files:[{name:'photo.png',path:path.join(diskRoot,'photo.png')}],reply:{from:'codex',at:123},queuedAt:456};
   disk.updateSession(session.id,{queuedMessages:[original],resume:{who:['codex'],requests:[]}});
+  disk.flushSync();
   disk=createSessions({dataDir:diskRoot,send:()=>{}});
   assert.deepEqual(disk.getSession(session.id).queuedMessages,[original]);
   assert.deepEqual(disk.getSession(session.id).resume.who,['codex']);

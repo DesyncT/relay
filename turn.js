@@ -236,12 +236,13 @@ function formatFailureInfo(errText, provider = 'claude') {
   let action = 'retry';
 
   const lower = cleanMsg.toLowerCase() + ' ' + String(errText).toLowerCase();
+  const resetOnlyNotice = /^\s*resets?\s+(?:at\s+)?(?:\d{1,2}:[0-5]\d(?:\s*(?:am|pm))?|\d{1,2}\s*(?:am|pm))\b/i;
 
   if (/CLI is not installed|could not be started|spawn .* not found|command not found|is not recognized as an internal/i.test(lower)) {
     title = 'Install the CLI';
     badge = 'amber';
     action = 'install';
-  } else if (/session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
+  } else if (resetOnlyNotice.test(cleanMsg) || resetOnlyNotice.test(String(errText)) || /session limit|rate limit|usage[_ ]?limit|hit your .{0,30}limit|quota|429|too many requests|credit balance|insufficient[_ ]credits?|out of credits|no credits|credits? exhausted|overloaded|529|resource[_ ]exhausted/i.test(lower)) {
     title = /usage|credit|quota/i.test(lower) ? 'Usage limit reached' : 'Session limit reached';
     badge = 'amber';
     action = 'switch';

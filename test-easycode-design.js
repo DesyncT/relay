@@ -6,7 +6,12 @@ try {
   assert.equal(fs.readFileSync(file,'utf8'),DESIGN_SKILL);
   const before=fs.statSync(file).mtimeMs;ensureDesignSkill(root);assert.equal(fs.statSync(file).mtimeMs,before);
   assert.ok(text.includes(file));
-  assert.match(text,/At most 3 questions/);assert.match(text,/once the request is clear, just do the work/);
+  assert.match(text,/safest reasonable option/i);
+  assert.match(text,/state the assumption in one line/i);
+  assert.match(text,/decision truly cannot be made without the boss/i);
+  assert.match(text,/boss chat answers it/i);
+  assert.match(text,/only a sign-in or credentials .* may go to the user/i);
+  assert.match(text,/once the request is clear, just do the work/i);
   assert.match(text,/one appropriate installed design skill/);assert.match(text,/Backend-only work does not need design steps/);
   assert.match(DESIGN_SKILL,/reduced-motion/);assert.match(DESIGN_SKILL,/Inspect screenshots/);assert.match(DESIGN_SKILL,/preserve user input/);
   console.log('Bundled EasyCode design skill, prompt constraints and idempotent installation passed');

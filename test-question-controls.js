@@ -10,15 +10,16 @@ assert.deepEqual(fullAccessArgs(['exec','resume','session','--full-auto','--conf
 assert.equal(answeredQuestions([{from:'user',text:'build x'},{from:'claude',text:'Q1?',autoAsk:true},{from:'auto',text:'Intent: A'},{from:'user',text:'A',viaAuto:true},{from:'claude',text:'Q2?',askUser:true},{from:'user',text:'B'}]), 2);
 
 const tag = '[ask-user!: Yes, one at a time | Show all questions at once | Keep current behavior | Something else :: type your own answer]';
-for (const raw of [`Which outcome matters most? ${tag}`, `Which outcome matters most? ${tag}\nChoose an answer below.`]) {
-  const question = parseTurn(raw, 'claude');
-  assert.equal(question.askUser, true);
-  assert.equal(question.important, true);
-  assert.equal(question.options.length, 4);
-  assert.equal(question.optionInfo[3], 'type your own answer');
-  assert.doesNotMatch(question.text, /ask-user|Show all questions/);
-  assert.deepEqual(question.next, []);
-}
+const terminalQuestion = parseTurn(`Which outcome matters most? ${tag}`, 'claude');
+assert.equal(terminalQuestion.askUser, true);
+assert.equal(terminalQuestion.important, true);
+assert.equal(terminalQuestion.options.length, 4);
+assert.equal(terminalQuestion.optionInfo[3], 'type your own answer');
+assert.doesNotMatch(terminalQuestion.text, /ask-user|Show all questions/);
+assert.deepEqual(terminalQuestion.next, []);
+const trailingProseQuestion = parseTurn(`Which outcome matters most? ${tag}\nChoose an answer below.`, 'claude');
+assert.equal(trailingProseQuestion.askUser, false);
+
 assert.equal(parseTurn('Finished. [done].', 'codex').text, 'Finished.');
 assert.deepEqual(parseTurn('Please check. [pass @codex]', 'claude').next, ['codex']);
 assert.equal(parseTurn('Which scope? [ask-user: Page :: One page | Site :: All pages | Component :: One control]', 'codex').important, undefined);
