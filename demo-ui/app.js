@@ -210,7 +210,9 @@ async function vaultFrom(sid, m) {
     notice(sid, ok ? `Saved to vault → ${b.name}` : `Couldn't save to vault: ${val.trim()}`);
   }
 }
-function notice(sid, text) { const p = panes.get(sid); if (p) { p.log.append(el('div', 'sys', text)); p.log.scrollTop = p.log.scrollHeight; } }
+const cleanIds = (t) => String(t ?? '').replace(/\bmx[0-9a-z]{11}\b/g, (id) => sess(id)?.title || 'a chat');
+function sysNote(text) { const t = cleanIds(text), n = el('div', 'sys', t.length > 160 ? t.slice(0, 157).trimEnd() + '…' : t); if (t.length > 160) n.title = t; return n; }
+function notice(sid, text) { const p = panes.get(sid); if (p) { p.log.append(sysNote(text)); p.log.scrollTop = p.log.scrollHeight; } }
 
 // Management uses the same session API as the manual job editor. Serialize within each project.
 const managementQueues = new Map(), managementTurns = new Map();
@@ -906,7 +908,7 @@ function buildVault(t) {
   }
   function confirmDel() {
     const b = bub(open); if (!b) return; panel.querySelector('.confirm')?.remove(); const bid = b.id;
-    const cf = el('div', 'confirm over'), y = el('button', 'btn sm danger', 'Delete bubble'), no = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); cf.setAttribute('role', 'alertdialog'); acts.append(no, y);
+    const cf = el('div', 'confirm over'), y = el('button', 'btn sm danger', 'Delete bubble'), no = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); cf.setAttribute('role', 'alertdialog'); cf.setAttribute('aria-label', 'Delete bubble'); acts.append(no, y);
     cf.append(el('span', '', `Delete the bubble "${b.name}" and its ${b.items.length} item${b.items.length === 1 ? '' : 's'} from the Vault? Copies stored in Relay are removed for good; the original folders and files on disk are not touched.`), acts);
     y.onclick = () => call('vault:bubble:delete', pid, bid); no.onclick = () => cf.remove(); panel.append(cf); no.focus();
   }
@@ -1176,10 +1178,11 @@ function reconcile() { // panes on screen == mounted group's sessions
 }
 function showEmpty() {
   const e = $('#empty'), none = !tree.projects.length; e.hidden = $('#canvas').hidden || (!none && panes.size + cards.size > 0); // only the active canvas view shows it, never over Settings, Artifacts, the Vault or a dialog's page
-  $('#emptyt').textContent = none ? 'Open a folder to start' : mg ? (mg.auto ? 'No artifacts yet. Preview URLs and files edited in chats show up here.' : 'This canvas is empty. Right-click it to start a chat or add an existing one.') : 'Pick a canvas or artifact from the sidebar.';
+  $('#emptyt').textContent = none ? 'Open a folder to start' : mg ? (mg.auto ? 'No artifacts yet' : 'This canvas is empty') : 'Nothing open';
+  $('#emptys').textContent = none ? 'Relay works inside a project folder.' : mg ? (mg.auto ? 'Preview URLs and files edited in chats show up here.' : 'Start a chat, or right-click the canvas to add one.') : 'Pick a canvas or artifact from the sidebar.';
   $('#emptyb').hidden = !none;
   const ea = $('#emptyacts'); ea.hidden = none || !mg || mg.auto; if (!ea.hidden && !ea.children.length) {
-    const b = (t, fn) => { const x = el('button', 'btn', t); x.onclick = fn; ea.append(x); };
+    const b = (t, fn) => { const x = el('button', t === 'New chat' ? 'btn go' : 'btn', t); x.onclick = fn; ea.append(x); };
     b('New chat', () => $('#rail [data-act="chat"]').click()); b('New flow', () => { const a = findSpot(mg); newFlowHere(a.x, a.y); });
     b('Paste', () => { const r = cv.getBoundingClientRect(); navigator.clipboard?.readText().then((t) => pasteFlow(t, toWorld(r.left + r.width / 2, r.top + r.height / 2)), () => toastMsg("Couldn't read the clipboard")); });
     b('Build a factory', () => relayEmit('open-factory'));
@@ -1252,8 +1255,8 @@ function buildPane(sid) {
   root.addEventListener('pointerdown', () => focus !== sid && focusPane(sid));
   dropFiles(p);
   movable(p, head, sid, () => panes.get(sid) === p);
-  const items = () => { const s = sess(sid); return [['Job title and instructions', () => editChatJob(p)], ['Rename chat', () => renamePane(p)], ['Delete chat…', () => confirmPane(p, `Permanently delete the chat "${s?.title}"? Its whole message history is erased and cannot be restored. To keep the chat, use "Remove from canvas" instead.`, 'Delete chat', () => delSession(s))], ['Export', () => call('chat:export', sid)], ['Remove from canvas', () => closePane(sid)], ['Permission mode', null], ...PMODES.map(([k, n]) => [(p.info?.mode || 'edits') === k ? [n, ic('check')] : n, () => setMode(p, k)]), [store.boss === sid ? 'Unmark boss' : 'Mark as boss', () => { store.boss = store.boss === sid ? null : sid; save(); for (const q of panes.values()) updateHead(q); }]]; };
-  const arrowItems = () => [...items(), ...p.G.flows.filter(f => f.from === sid).map(f => ['Edit arrow to ' + nameOf(f.to), () => editFlow(p.G, f)])];
+  const items = () => { const s = sess(sid); return [['Chat', null], ['Rename chat', () => renamePane(p)], ['Job title and instructions', () => editChatJob(p)], [store.boss === sid ? 'Unmark boss' : 'Mark as boss', () => { store.boss = store.boss === sid ? null : sid; save(); for (const q of panes.values()) updateHead(q); }], ['Permission mode', null], ...PMODES.map(([k, n]) => [(p.info?.mode || 'edits') === k ? [n, ic('check')] : n, () => setMode(p, k)]), ['Canvas', null], ['Export', () => call('chat:export', sid)], ['Remove from canvas', () => closePane(sid)], ['Delete chat…', () => confirmPane(p, `Permanently delete the chat "${s?.title}"? Its whole message history is erased and cannot be restored. To keep the chat, use "Remove from canvas" instead.`, 'Delete chat', () => delSession(s))]]; };
+  const arrowItems = () => { const it = items(), del = it.pop(), ar = p.G.flows.filter(f => f.from === sid).map(f => ['Edit arrow to ' + nameOf(f.to), () => editFlow(p.G, f)]); return [...it, ...(ar.length ? [['Arrows', null], ...ar] : []), del]; };
   more.onclick = (e) => menu(e, arrowItems()); head.addEventListener('contextmenu', (e) => { if (selMenu(e, sid)) return; e.preventDefault(); e.stopPropagation(); menu(e, arrowItems()); });
   x.onclick = () => (pref('confirmRemove') ? confirmPane(p, `Remove "${sess(sid)?.title}" from the canvas? The chat is kept.`, 'Remove', () => closePane(sid)) : closePane(sid));
   spawn.onclick = () => { p.spawn = !p.spawn; spawn.classList.toggle('on', p.spawn); spawn.setAttribute('aria-pressed', p.spawn); setPlaceholder(p); ta.focus(); };
@@ -1301,7 +1304,7 @@ function renamePane(p) {
   i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false); }; i.onblur = () => done(true);
 }
 function confirmPane(p, text, label, fn) {
-  const c = el('div', 'confirm over' + (/^Delete/.test(label) ? ' perm' : '')), y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); c.setAttribute('role', 'alertdialog'); acts.append(n, y); c.append(el('span', '', text), acts);
+  const c = el('div', 'confirm over' + (/^Delete/.test(label) ? ' perm' : '')), y = el('button', 'btn sm danger', label), n = el('button', 'btn sm', 'Cancel'), acts = el('div', 'acts'); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', text); acts.append(n, y); c.append(el('span', '', text), acts);
   n.onclick = () => c.remove(); y.onclick = () => { c.remove(); fn(); }; c.onkeydown = (e) => e.key === 'Escape' && c.remove(); p.root.append(c); n.focus();
 }
 function updateHead(p) {
@@ -1397,7 +1400,7 @@ function addMsg(p, m) {
   p.log.querySelector('.es')?.remove();
   const node = el('div'); p.items.push({ m });
   if (m.from === 'user') { node.className = 'u'; rich(node, typeof m.relayContext === 'string' ? m.text : visibleUserText(m.text), true); }
-  else if (m.from === 'system') { node.className = 'sys'; node.textContent = m.text; if (m.failure) { const mt = el('div', 'meta'); mt.append(retryBtn(p)); node.append(mt); } }
+  else if (m.from === 'system') { node.className = 'sys'; node.textContent = cleanIds(m.text); if (node.textContent.length > 160) { node.title = node.textContent; } if (m.failure) { const mt = el('div', 'meta'); mt.append(retryBtn(p)); node.append(mt); } }
   else {
     node.className = m.progress ? 'a progress' : 'a'; const who = el('div', 'who', disp(m.from) + (m.via ? ` via ${disp(m.via)}` : '') + (m.progress ? ' · Progress' : ''));
     mdSid = p.sid; let tx; try { tx = rich(el('div', 'tx'), Flow.clean(stripSpawns(cleanInputText(m.text)))); } finally { mdSid = null; }
@@ -2347,7 +2350,7 @@ async function saveArtToVault(e, a) {
 function toastMsg(text) { const t = el('div', 'vtoast', text); document.body.append(t); setTimeout(() => t.remove(), 2600); }
 function menu(e, items) {
   const m = $('#menu'); m.replaceChildren(); m.hidden = false;
-  for (const [label, fn] of items) { if (fn === null) { m.append(el('div', 'mh', label)); continue; } const b = el('button', '', typeof label === 'string' ? label : ''); if (typeof label !== 'string') b.append(...label); b.setAttribute('role', 'menuitem'); b.onclick = () => { m.hidden = true; fn(); }; m.append(b); }
+  for (const [label, fn] of items) { if (fn === null) { m.append(el('div', 'mh', label)); continue; } const danger = typeof label === 'string' && /^(Delete|Remove project)/.test(label); if (danger && m.lastChild && !m.lastChild.matches('.msep')) m.append(el('div', 'msep')); const b = el('button', danger ? 'danger' : '', typeof label === 'string' ? label : ''); if (typeof label !== 'string') b.append(...label); b.setAttribute('role', 'menuitem'); b.onclick = () => { m.hidden = true; fn(); }; m.append(b); }
   m.style.left = Math.min(e.clientX, innerWidth - 190) + 'px'; m.style.top = Math.min(e.clientY, innerHeight - 40 * items.length) + 'px'; m.querySelector('button')?.focus();
 }
 addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) $('#menu').hidden = true; });
@@ -2709,8 +2712,9 @@ const seen = (sid) => panes.has(sid) && focus === sid && !cv.hidden && !document
 function toast(sid) {
   const s = sess(sid); if (!s || !pref('doneToast')) return;
   let box = $('#toasts'); if (!box) { box = el('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.append(box); }
-  const t = el('button', 'toast', `${s.title} finished`), end = () => t.remove();
-  t.onclick = () => { end(); openSession(sid); }; box.append(t); setTimeout(end, 5000);
+  const t = el('div', 'toast'), go = el('button', 'tmsg', `${s.title} finished`), x = el('button', 'tx'), end = () => t.remove();
+  x.setAttribute('aria-label', 'Dismiss'); x.append(ic('x')); x.onclick = end;
+  go.onclick = () => { end(); openSession(sid); }; t.append(go, x); box.append(t); setTimeout(end, 5000);
 }
 
 // ---------- command palette (Ctrl+K / Ctrl+P): fuzzy over projects, groups, chats, tabs, vault, usage, actions; 3+ chars also sessions:search ----------
@@ -2899,9 +2903,14 @@ function watchCandidate(G, o) {
   run.candidate = FlowWatch.combine(Object.values(run.receipts));
   delete run.completedAt; save();
 }
+function flowOrder(G, ids) { // upstream chats first: rank = longest arrow path from a source
+  const fl = G.flows.filter(f => !f.off && ids.includes(f.from) && ids.includes(f.to)), d = Object.fromEntries(ids.map(k => [k, 0]));
+  for (let i = 0; i < ids.length; i++) for (const f of fl) if (d[f.to] <= d[f.from] && d[f.from] < ids.length) d[f.to] = d[f.from] + 1;
+  return [...ids].sort((a, b) => d[a] - d[b]);
+}
 function watchState(G, id) {
   const ids = watchIds(G, id), run = store.watchRuns[id];
-  const chats = ids.filter(k => G.sessionIds.includes(k));
+  const chats = flowOrder(G, ids.filter(k => G.sessionIds.includes(k)));
   const waitingIds = chats.filter(k => tree.sessions.find(s => s.id === k)?.waitingQuestion || G.cards.some(c => c.type === 'input' && c.requests?.some(r => r.sid === k && r.status === 'pending')));
   const agents = chats.map(sid => {
     const failure = run?.errors?.[sid], waiting = waitingIds.includes(sid), busy = working.has(sid);
@@ -2952,7 +2961,7 @@ function makeWatchUI(dialog) {
   const status = el('section', 'fw-status'); status.dataset.state = 'idle'; status.setAttribute('role', 'status');
   const statusTitle = el('b'), statusDetail = el('p'); status.append(statusTitle, statusDetail);
   const steps = el('div', 'fw-steps'), empty = el('p');
-  const delivery = el('section', 'fw-delivery fw-result'), deliveryTitle = el('h3', '', 'Final delivery');
+  const delivery = el('section', 'fw-delivery fw-result'), deliveryTitle = el('h3', '', 'Final result');
   const summary = el('section', 'fw-delivery-block'); summary.append(el('h4', '', 'Summary'), el('p', 'fw-summary'));
   const result = el('section', 'fw-delivery-block'), full = el('div', 'ofx'); result.append(el('h4', '', 'Full result'), full);
   const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
@@ -2997,7 +3006,8 @@ function paintFlowWatch() {
     const stateLabel = agent.state === 'working' ? 'Working' : agent.state === 'idle' ? 'Ready' : agent.state[0].toUpperCase() + agent.state.slice(1);
     node.querySelector('.fw-agent-name').textContent = agent.name;
     node.querySelector('.fw-agent-state').textContent = stateLabel;
-    node.querySelector('.fw-agent-activity').textContent = agent.activity;
+    { const act = node.querySelector('.fw-agent-activity'); act.textContent = agent.activity === stateLabel || agent.activity === 'Ready' || agent.activity === 'Working' ? '' : agent.activity; act.hidden = !act.textContent; }
+    node.querySelector('.fw-agent-name').title = agent.name;
     node.setAttribute('aria-label', `${agent.name}. ${stateLabel}. ${agent.activity}. Open chat.`);
     if (node.parentNode !== ui.steps || ui.steps.children[index] !== node) ui.steps.append(node);
   });
