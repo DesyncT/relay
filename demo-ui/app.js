@@ -438,35 +438,54 @@ async function delProject(p) { await call('projects:remove', p.id); await refres
 const moreOpen = new Set();
 function renderSide() {
   if (renaming) return;
-  const nav = $('#nav'), act = store.tabs.find((t) => t.id === store.active); nav.replaceChildren();
-  if (!tree.projects.length) { const e = el('div', 'nil'); e.append(el('b', '', 'No projects yet'), el('span', '', 'Open a folder and Relay starts a chat in it.')); nav.append(e); }
+  const nav = $('#nav'), act = store.tabs.find((t) => t.id === store.active), folded = store.sideSectionFolded ||= {}; nav.replaceChildren();
+  const makeSection = (label, key) => {
+    const section = el('section', 'side-section'), head = el('button', 'side-section-head'), body = el('div', 'side-section-body');
+    head.type = 'button'; head.dataset.section = key; head.setAttribute('aria-expanded', String(!folded[key])); head.append(ic('caret'), el('span', '', label));
+    head.onclick = () => { folded[key] = !folded[key]; save(); renderSide(); };
+    body.hidden = !!folded[key]; section.append(head, body); nav.append(section); return body;
+  };
+  const pins = [...new Set(store.sidePins || [])].map((id) => store.groups.find((g) => g.id === id)).filter((g) => g && !g.auto);
+  if (pins.length) {
+    const favorites = makeSection('Favorites', 'favorites');
+    for (const g of pins) {
+      const [c, cb] = row('grp' + (act?.id === 'g:' + g.id ? ' sel' : ''), [ic('grid'), el('span', 't', g.name)]);
+      c.dataset.sideItem = ''; c.dataset.sideGroup = g.id; c.title = g.name; cb.onclick = () => openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); favorites.append(c);
+    }
+  }
+  const projects = makeSection('Projects', 'projects');
+  if (!tree.projects.length) { const e = el('div', 'nil'); e.append(el('b', '', 'No projects yet'), el('span', '', 'Open a folder and Relay starts a chat in it.')); projects.append(e); }
   for (const p of tree.projects) {
     const closed = !!store.collapsed[p.id];
     const [r, rb] = row('proj' + (closed ? ' collapsed' : ''), [ic('caret'), el('span', 't', p.name)]);
-    rb.classList.add('chev'); rb.setAttribute('aria-expanded', !closed); r.title = p.path;
+    r.dataset.sideItem = ''; rb.classList.add('chev'); rb.setAttribute('aria-expanded', !closed); r.title = p.path;
     rb.onclick = () => { store.collapsed[p.id] = !closed; save(); renderSide(); };
     r.append(icb('ico sm', 'plus', 'New chat in ' + p.name, () => newChat(p.id)), icb('ico sm', 'more', 'Project actions', (e) => menu(e, [['Rename', () => inlineRename(r, p.name, (v) => call('projects:rename', p.id, v).then(refreshTree))], ['Remove project from Relay…', () => confirmRow(r, `Remove project "${p.name}" from Relay? Its ${tree.sessions.filter((s) => s.projectId === p.id).length} chat(s) and their whole histories are permanently deleted and cannot be restored. Your files on disk are not touched.`, 'Remove project', () => delProject(p))]])));
     r.oncontextmenu = (e) => { e.preventDefault(); r.querySelector('.ico:last-child').click(); };
-    nav.append(r);
+    projects.append(r);
     if (closed) continue;
     // ponytail: chats live only on their group's canvas; the sidebar lists groups, never chats
     const k = el('div', 'kids');
     const gs = store.groups.filter((x) => x.projectId === p.id).sort((a, b) => !!a.auto - !!b.auto);
-    const vaultRow = () => { const [c, cb] = row('grp' + (act?.id === 'vault:' + p.id ? ' sel' : ''), [ic('vault'), el('span', 't', 'Vault')]); cb.onclick = () => openVault(p.id); k.append(c); };
+    const vaultRow = () => { const [c, cb] = row('grp' + (act?.id === 'vault:' + p.id ? ' sel' : ''), [ic('vault'), el('span', 't', 'Vault')]); c.dataset.sideItem = ''; cb.onclick = () => openVault(p.id); k.append(c); };
     gs.forEach((g, i) => {
       if (i === 1 || (i === 0 && g.auto)) vaultRow(); // order: Main, Vault, extra groups, Artifacts
       const n = g.auto ? projArts(p.id).length : g.sessionIds.length;
-      const [c, cb] = row('grp' + (act?.id === 'g:' + g.id ? ' sel' : ''), [ic(g.auto ? 'box' : 'grid'), el('span', 't', g.auto ? 'Artifacts' : g.name)]);
+      const [c, cb] = row('grp' + (act?.id === 'g:' + g.id ? ' sel' : ''), [ic(g.auto ? 'box' : 'grid'), el('span', 't', g.auto ? 'Artifacts' : g.name)]); c.dataset.sideItem = ''; c.dataset.sideGroup = g.id;
       if (!g.auto && g.sessionIds.some((sid) => working.has(sid))) cb.append(el('span', 'wdot', ''));
       else if (!g.auto && g.sessionIds.some((sid) => unread.has(sid))) cb.append(el('span', 'wdot done', '')); // finished while you were elsewhere
       if (n) cb.append(el('small', 'kind', String(n)));
       cb.onclick = () => { for (const sid of g.sessionIds) unread.delete(sid); openTab({ id: 'g:' + g.id, kind: 'group', gid: g.id }); if (!g.fitted) { g.fitted = true; requestAnimationFrame(() => smooth(fit)); } }; // fit only the first time; after that keep the saved zoom and position
+      if (!g.auto) { const pinned = (store.sidePins || []).includes(g.id), pin = icb('ico sm', pinned ? 'check' : 'plus', pinned ? 'Remove from Favorites' : 'Pin to Favorites'); pin.onclick = (e) => { e.stopPropagation(); const ids = store.sidePins ||= []; store.sidePins = ids.includes(g.id) ? ids.filter((id) => id !== g.id) : [...ids, g.id]; save(); renderSide(); }; c.append(pin); }
       if (!g.auto) { c.append(icb('ico sm', 'more', 'Group actions', (e) => menu(e, [['Rename', () => inlineRename(c, g.name, (v) => { g.name = v; save(); })], ['New group', () => newGroup(p.id)], ['Delete group', () => confirmRow(c, `Delete group "${g.name}"? Its chats, cards and arrows move to another group (a new group called Main if this is the project's only one). Nothing else is deleted.`, 'Delete group', (also) => deleteGroup(g, !!also), 'Also delete its artifacts (files and previews)')]]))); }
       k.append(c);
     });
     if (gs.length < 2) vaultRow();
-    nav.append(k);
+    projects.append(k);
   }
+  const items = [...nav.querySelectorAll('[data-side-item]')];
+  items.forEach((item, i) => { if (!store.sideExpanded && i >= 5) { item.hidden = true; if (item.classList.contains('proj') && item.nextElementSibling?.classList.contains('kids')) item.nextElementSibling.hidden = true; } });
+  if (items.length > 5) { const more = el('button', 'side-more', store.sideExpanded ? 'Show fewer' : `Show ${items.length - 5} more`); more.type = 'button'; more.onclick = () => { store.sideExpanded = !store.sideExpanded; save(); renderSide(); }; nav.append(more); }
   if (store.sideMode === 'files') buildFiles();
   $('#count').textContent = tree.projects.length ? `${tree.projects.length} project${tree.projects.length > 1 ? 's' : ''}, ${tree.sessions.length} chat${tree.sessions.length === 1 ? '' : 's'}` : '';
 }
@@ -579,6 +598,7 @@ function activate(id) {
   if (t && t.kind !== 'group' && !views.has(id)) { const v = t.kind === 'preview' ? buildPreview(t) : t.kind === 'usage' ? buildUsage() : t.kind === 'settings' ? buildSettings() : t.kind === 'vault' ? buildVault(t) : buildFile(t); views.set(id, v); $('#views').append(v); }
   for (const [k, v] of views) v.hidden = k !== id;
   const isG = !t || t.kind === 'group'; $('#canvas').hidden = !isG; if (!isG) $('#empty').hidden = true; else showEmpty();
+  $('#app').classList.toggle('canvas-active', !!t && t.kind === 'group' && !grp(t.gid)?.auto);
   mount(t?.kind === 'group' ? grp(t.gid) : null);
   $('#usagerow').classList.toggle('sel', t?.kind === 'usage');
   $('#settingsrow').classList.toggle('sel', t?.kind === 'settings');
@@ -1069,17 +1089,26 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.card')
 
 // ---------- dock (right-side preview panel, per tab) ----------
 function dock(url) { const t = store.tabs.find((x) => x.id === store.active); if (!t) return; t.dock = { url }; save(); renderDock(); }
+function setDockWidth(width) {
+  const max = Math.max(260, innerWidth - 400), n = Math.round(Math.max(260, Math.min(max, width))), d = $('#dock'), grip = $('#dgrip');
+  store.dockW = n; d.style.width = n + 'px'; grip.setAttribute('aria-valuemax', max); grip.setAttribute('aria-valuenow', n);
+}
 function renderDock() {
   const t = store.tabs.find((x) => x.id === store.active), d = $('#dock'), b = $('#dbody'); b.replaceChildren(); d.hidden = !t?.dock;
-  if (!t?.dock) return; d.style.width = (store.dockW || 420) + 'px';
+  if (!t?.dock) return; setDockWidth(store.dockW || 420);
   const v = buildPreview(t.dock), x = icb('ico', 'x', 'Close panel'); x.onclick = () => { delete t.dock; save(); renderDock(); };
   v.querySelector('.ubar').append(x); b.append(v);
 }
 $('#dgrip').addEventListener('pointerdown', (e) => {
   const grip = e.currentTarget, d = $('#dock'), x0 = e.clientX, w0 = d.offsetWidth; grip.setPointerCapture(e.pointerId);
-  const mv = (ev) => { store.dockW = Math.max(260, Math.min(innerWidth - 400, w0 + x0 - ev.clientX)); d.style.width = store.dockW + 'px'; };
+  const mv = (ev) => setDockWidth(w0 + x0 - ev.clientX);
   const up = () => { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); save(); };
   grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up);
+});
+$('#dgrip').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+    e.preventDefault(); const max = Math.max(260, innerWidth - 400); setDockWidth(e.key === 'Home' ? 260 : e.key === 'End' ? max : (store.dockW || 420) + (e.key === 'ArrowLeft' ? 16 : -16)); save();
+  }
 });
 
 // ---------- panes ----------
@@ -2272,6 +2301,7 @@ const RAIL = [
   ['fit', 'fit', 'Fit to content', () => smooth(fit)], ['view', 'layout', 'View mode', viewMenu], ['hold', 'pause', 'Hold the factory: queue messages instead of sending', () => mg && setHold(mg, !holdOn())], ['full', 'full', 'Full screen selected item', () => toggleFull()], ['github', 'github', 'Open Relay on GitHub', () => call('github:open').catch(() => {})], ['help', 'help', 'Help', () => { $('#help').hidden = !$('#help').hidden; }],
 ];
 for (const [k, icn, tip, fn] of RAIL) { const b = icb('', icn, tip, fn); b.dataset.act = k; b.dataset.tip = tip; b.title = tip; $('#rail').append(b); }
+const railMore = icb('', 'more', 'More canvas tools', (e) => menu(e, [['Zoom in', () => smooth(() => zoomAt(1.25))], ['Zoom out', () => smooth(() => zoomAt(0.8))], ['Full screen selected item', toggleFull], ['Open Relay on GitHub', () => call('github:open').catch(() => {})], ['Help and shortcuts', () => { $('#help').hidden = !$('#help').hidden; }]])); railMore.id = 'rail-more'; $('#rail').append(railMore);
 syncHold();
 { const sw = el('div', 'railsw'); sw.setAttribute('role', 'switch'); sw.tabIndex = 0; sw.append(el('span', '', 'Artifacts'), el('i', 'track')); const flip = () => { (store.prefs ||= {}).artifacts = !pref('artifacts'); save(); syncArt(); }; sw.onclick = flip; sw.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }; document.querySelector('#rail').prepend(sw); }
 { const g = $('#rail [data-act="github"]'), off = (why) => { if (!g) return; g.disabled = true; g.dataset.tip = 'Open Relay on GitHub: ' + why; g.setAttribute('aria-label', 'Open Relay on GitHub (unavailable: ' + why + ')'); }; // greyed out with the reason when no link can be found
@@ -2328,6 +2358,7 @@ function arrange() {
 
 // ---------- top bar ----------
 $('#tog').onclick = () => { store.sideHidden = !store.sideHidden; save(); $('#side').hidden = store.sideHidden; };
+$('#top-more').onclick = (e) => menu(e, [['New group', () => $('#newtab').click()], ['New project', addProject], ['Usage', () => openTab({ id: 'usage', kind: 'usage' })], ['Settings', openSettings], ['Find an action', palOpen]]);
 { const narrow = matchMedia('(max-width: 760px)'), fold = () => { if (narrow.matches && !store.sideHidden) $('#tog').click(); }; narrow.addEventListener?.('change', fold); setTimeout(fold, 0); } // folds itself below 760 px
 $('#addproj').onclick = addProject; $('#emptyb').onclick = addProject;
 $('#newtab').onclick = async () => {
@@ -2335,6 +2366,22 @@ $('#newtab').onclick = async () => {
   if (!pid) return addProject();
   newGroup(pid);
 };
+{
+  const side = $('#side'), grip = $('#sgrip');
+  const setWidth = (width) => { const n = Math.round(Math.max(190, Math.min(380, width))); side.style.width = n + 'px'; grip.setAttribute('aria-valuenow', n); store.sideWidth = n; };
+  setWidth(store.sideWidth || 240);
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); const x0 = e.clientX, w0 = side.offsetWidth; grip.setPointerCapture(e.pointerId);
+    const move = (ev) => setWidth(w0 + ev.clientX - x0);
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); save(); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+  });
+  grip.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault(); setWidth(e.key === 'Home' ? 190 : e.key === 'End' ? 380 : side.offsetWidth + (e.key === 'ArrowRight' ? 16 : -16)); save();
+    }
+  });
+}
 
 // ---------- settings tab: General / Rules / Agents / Skills / Appearance (settings:*, rules:get|save, agents:list|save|delete, skills:list|inUse) ----------
 const SECS = [['general', 'General'], ['connections', 'Connections'], ['canvas', 'Canvas & chats'], ['rules', 'Rules'], ['agents', 'Agents'], ['subagents', 'Subagents'], ['skills', 'Skills'], ['appearance', 'Appearance'], ['sounds', 'Sounds'], ['phone', 'Phone'], ['discord', 'Discord']];
@@ -2852,9 +2899,9 @@ function watchState(G, id) {
     return { id: sid, name: nameOf(sid), state, activity };
   });
   const evidence = {
-    busy: chats.filter(k => working.has(k)).map(k => liveStatus.get(k) || nameOf(k)),
+    busy: chats.filter(k => working.has(k)).map(k => `${nameOf(k)}: ${liveStatus.get(k) || 'Working'}`),
     waiting: waitingIds.map(nameOf),
-    failures: Object.entries(run?.errors || {}).filter(([k]) => chats.includes(k)).map(([, text]) => text),
+    failures: Object.keys(run?.errors || {}).filter(k => chats.includes(k)).map(k => `${nameOf(k)} needs attention`),
     paused: !!run?.interrupted || !!store.flow.held || chats.some(k => store.flow.paused?.[k]),
     queued: chats.some(k => panes.get(k)?.queue?.length || watchDeliveries.get(k)) || (store.flow.queue || []).some(q => ids.includes(q.to) || ids.includes(q.src)) || Object.entries(store.flow.pend || {}).some(([key, value]) => ids.some(k => key.includes(k)) && value && Object.keys(value).length),
     settling: !!run?.changedAt && Date.now() - run.changedAt < 2500
@@ -2887,30 +2934,34 @@ function openFlowWatch(G = mg, output) {
   d.onclose = () => { if (watchDialog === d) watchDialog = null; d.remove(); }; paintFlowWatch(); d.showModal(); close.focus();
 }
 function makeWatchUI(dialog) {
-  const body = dialog.querySelector('.fw-body'), label = el('label', '', 'Flow output'), select = el('select'); label.append(select);
+  const body = dialog.querySelector('.fw-body'), identity = el('div', 'fw-canvas fw-agent-heading'), canvasName = el('span', 'fw-agent-name'), projectName = el('span', 'fw-agent-activity'); identity.append(canvasName, projectName);
+  const label = el('label', '', 'Final output'), select = el('select'); label.append(select);
   const status = el('section', 'fw-status'); status.dataset.state = 'idle'; status.setAttribute('role', 'status');
   const statusTitle = el('b'), statusDetail = el('p'); status.append(statusTitle, statusDetail);
   const steps = el('div', 'fw-steps'), empty = el('p');
-  const summary = el('section', 'fw-result'); summary.append(el('h3', '', 'Summary'), el('p', 'fw-summary'));
-  const result = el('section', 'fw-result'), full = el('div', 'ofx'); result.append(el('h3', '', 'Full result'), full);
+  const delivery = el('section', 'fw-delivery fw-result'), deliveryTitle = el('h3', '', 'Final delivery');
+  const summary = el('section', 'fw-delivery-block'); summary.append(el('h4', '', 'Summary'), el('p', 'fw-summary'));
+  const result = el('section', 'fw-delivery-block'), full = el('div', 'ofx'); result.append(el('h4', '', 'Full result'), full);
   const actions = el('div', 'fw-actions'), copy = el('button', 'btn', 'Copy full result'), vault = el('button', 'btn', 'Save to Vault');
   copy.type = vault.type = 'button';
   copy.onclick = () => navigator.clipboard.writeText(dialog._watchText || '').then(() => toastMsg('Copied'), () => toastMsg('Could not copy'));
   vault.onclick = e => saveOutToVault(e, watchGroup, { title: 'Finished flow result', text: dialog._watchText || '' });
-  actions.append(copy, vault); body.replaceChildren(label, status, steps, empty, summary, result, actions);
+  actions.append(copy, vault); delivery.append(deliveryTitle, summary, result, actions); body.replaceChildren(identity, label, status, steps, empty, delivery);
   select.dataset.fwKey = 'output'; select.onchange = () => { watchOutput = select.value; paintFlowWatch(); };
-  return dialog._watchUI = { body, select, status, statusTitle, statusDetail, steps, empty, summary, summaryText: summary.querySelector('.fw-summary'), result, full, actions, stepNodes: new Map(), choicesKey: '', resultKey: '', snapshotKey: '' };
+  return dialog._watchUI = { body, identity, canvasName, projectName, select, status, statusTitle, statusDetail, steps, empty, delivery, summary, summaryText: summary.querySelector('.fw-summary'), result, full, actions, stepNodes: new Map(), choicesKey: '', resultKey: '', snapshotKey: '', identityKey: '' };
 }
 function paintFlowWatch() {
   if (!watchDialog) return;
   const G = watchGroup, ui = watchDialog._watchUI || makeWatchUI(watchDialog);
-  if (!store.groups.includes(G)) { ui.empty.textContent = 'This canvas is no longer available.'; ui.empty.hidden = false; ui.select.disabled = true; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
+  if (!store.groups.includes(G)) { ui.empty.textContent = 'This canvas is no longer available.'; ui.empty.hidden = false; ui.select.disabled = true; ui.status.hidden = ui.steps.hidden = ui.delivery.hidden = true; return; }
+  const project = proj(G.projectId), identityKey = JSON.stringify([G.name || 'Canvas', project?.name || 'Project']);
+  if (ui.identityKey !== identityKey) { ui.identityKey = identityKey; ui.canvasName.textContent = G.name || 'Canvas'; ui.projectName.textContent = project?.name || 'Project'; }
   const choices = G.cards.filter(c => c.type === 'outputs');
   if (!choices.some(c => artId(c) === watchOutput)) watchOutput = choices[0] ? artId(choices[0]) : null;
   const choicesKey = JSON.stringify(choices.map(c => [artId(c), c.name]));
   if (choicesKey !== ui.choicesKey) { ui.choicesKey = choicesKey; ui.select.replaceChildren(); for (const c of choices) { const opt = el('option', '', c.name || 'Outputs'); opt.value = artId(c); ui.select.append(opt); } }
   ui.select.disabled = !choices.length; if (ui.select.value !== (watchOutput || '')) ui.select.value = watchOutput || '';
-  if (!choices.length) { ui.empty.textContent = 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.'; ui.empty.hidden = false; ui.status.hidden = ui.steps.hidden = ui.summary.hidden = ui.result.hidden = ui.actions.hidden = true; return; }
+  if (!choices.length) { ui.empty.textContent = 'Add an Outputs card and connect the final delivery chat to it. Then start the flow and watch its complete result here.'; ui.empty.hidden = false; ui.status.hidden = ui.steps.hidden = ui.delivery.hidden = true; return; }
   ui.empty.hidden = true;
   const view = watchState(G, watchOutput);
   const snapshotKey = JSON.stringify([watchOutput, choicesKey, view.snapshot]);
@@ -2925,6 +2976,7 @@ function paintFlowWatch() {
       node = el('button', 'fw-step fw-agent'); node.type = 'button'; node.dataset.fwKey = 'step:' + sid;
       node.append(el('div', 'fw-agent-heading'), el('div', 'fw-agent-activity'));
       node.querySelector('.fw-agent-heading').append(el('span', 'fw-agent-name'), el('span', 'fw-agent-state'));
+      node.append(el('span', 'fw-open-chat btn sm ghost', 'Open chat'));
       node.onclick = () => { watchDialog.close(); openSession(sid); }; ui.stepNodes.set(sid, node);
     }
     const agent = view.snapshot.agents.find(item => item.id === sid) || { name: nameOf(sid), state: 'idle', activity: 'Ready' };
@@ -2937,7 +2989,7 @@ function paintFlowWatch() {
     if (node.parentNode !== ui.steps || ui.steps.children[index] !== node) ui.steps.append(node);
   });
   const complete = view.state === 'completed' && !!view.run?.completedAt && !!view.run?.candidate;
-  ui.summary.hidden = ui.result.hidden = ui.actions.hidden = !complete; ui.empty.hidden = complete;
+  ui.delivery.hidden = !complete; ui.empty.hidden = complete;
   if (!complete) ui.empty.textContent = 'The full result and summary appear here only after final delivery. Earlier outputs remain in the Outputs card history.';
   if (complete) {
     const text = String(view.run.candidate.text || ''), key = JSON.stringify([watchOutput, view.run.completedAt, view.run.candidate.at, text]);

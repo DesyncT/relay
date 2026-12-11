@@ -577,3 +577,38 @@ svg.logo{width:13px;height:13px;flex:none;fill:currentColor;vertical-align:-2px;
 /* F30: sidebar targets are at least 24px */
 #side button,#side .row,#side .row .main,#side .ico.sm{min-height:24px}#side .ico.sm{min-width:24px}
 .stitem b{min-width:6ch;overflow:hidden;text-overflow:ellipsis}
+
+/* F8 / F9: the tab strip owns spare header width; canvas controls use a slim bottom rail. */
+#top #tabs{flex:1 1 0;max-width:100%;min-width:0}
+#top #tog,#top #newtab,#top #top-more{flex:none}
+#top #top-more{border:1px solid var(--edge);background:var(--glass);}
+#top #top-more:hover,#top #top-more:focus-visible{background:var(--glass-hi);border-color:var(--edge-hi)}
+#main #rail{position:absolute;left:50%;bottom:10px;z-index:20;transform:translateX(-50%);max-width:calc(100% - 24px);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;gap:2px;margin:0;padding:3px 5px;border:1px solid var(--edge-hi);border-radius:var(--r-pane);background:var(--glass-hi);box-shadow:var(--lift)}
+#main #rail::-webkit-scrollbar{display:none}
+#main #rail button{flex:none;width:30px;height:30px}
+#main #rail button::after{right:auto;left:50%;top:auto;bottom:calc(100% + 6px);transform:translateX(-50%)}
+#main #rail .railsw{flex:none;margin:0 6px 0 2px;padding:0 6px 0 2px;border-right:1px solid var(--edge)}
+#app:not(.canvas-active) #rail{display:none}
+#rail-more{display:none}
+#help{position:fixed;right:14px;top:auto;bottom:64px;z-index:35}
+#sgrip{position:absolute;top:0;right:-3px;bottom:0;z-index:8;width:6px;cursor:col-resize;touch-action:none}
+#sgrip:hover,#sgrip:focus-visible{background:var(--accent);opacity:.45}
+#sgrip:focus-visible,#dgrip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#dgrip{touch-action:none}
+@media(max-width:1280px){
+  #rail-more{display:grid}
+  #main #rail [data-act="in"],#main #rail [data-act="out"],#main #rail [data-act="full"],#main #rail [data-act="github"],#main #rail [data-act="help"]{display:none}
+}
+@media(max-width:600px){#main #rail{left:8px;right:8px;max-width:none;transform:none;justify-content:center}#main #rail .railsw{gap:4px;font-size:11px}}
+
+/* F10: compact, foldable navigation sections with a five-row first view. */
+#side .side-section{flex:none;padding:0;border:0}
+#side .side-section-head{display:flex;align-items:center;gap:7px;width:100%;min-height:28px;padding:3px 8px;border-radius:var(--r-sm);color:var(--mute);font-size:12px;font-weight:600;text-align:left}
+#side .side-section-head:hover{background:var(--hover);color:var(--text)}
+#side .side-section-head svg.i{width:12px;height:12px;color:var(--dim);transition:transform var(--t1)}
+#side .side-section-head[aria-expanded="false"] svg.i{transform:rotate(-90deg)}
+#side .side-section-body{min-width:0}
+#nav [hidden]{display:none!important}
+#side .side-more{width:calc(100% - 8px);min-height:28px;margin:3px 4px 8px;padding:4px 8px;border-radius:var(--r-sm);color:var(--accent);font-size:12px;text-align:left}
+#side .side-more:hover{background:var(--hover)}
+#settingsrow{margin-top:auto}

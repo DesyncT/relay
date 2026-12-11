@@ -16,11 +16,13 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
  await ev("document.querySelector('#emptyb').click()");await until('panes.size===1');
  for(const width of [1400,900,640,480]){
    await cdp('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
-   const state=await ev(`(()=>{const w=document.querySelector('#watch-flow'),r=document.querySelector('#rail');return {buttonWidth:w.clientWidth,contentWidth:w.scrollWidth,railRight:r.getBoundingClientRect().right,viewport:innerWidth,label:w.getAttribute('aria-label')}})()`);
-   assert(state.contentWidth<=state.buttonWidth+1,`Watch label spills outside its button at ${width}px`);
+   const state=await ev(`(()=>{const w=document.querySelector('#watch-flow'),r=document.querySelector('#rail'),m=document.querySelector('#main'),crumb=document.querySelector('#crumb'),more=document.querySelector('#rail-more'),b=w.getBoundingClientRect(),i=w.querySelector('svg').getBoundingClientRect();return {buttonWidth:w.clientWidth,iconFits:i.left>=b.left&&i.right<=b.right+1,railRight:r.getBoundingClientRect().right,railBottom:r.getBoundingClientRect().bottom,mainBottom:m.getBoundingClientRect().bottom,viewport:innerWidth,label:w.getAttribute('aria-label'),crumbDisplay:getComputedStyle(crumb).display,moreDisplay:more&&getComputedStyle(more).display,zoomInDisplay:getComputedStyle(r.querySelector('[data-act="in"]')).display}})()`);
+   assert(state.iconFits,`Watch icon spills outside its button at ${width}px: ${JSON.stringify(state)}`);
    assert.equal(state.label,'Watch flow','button has an accessible name');
    assert(state.railRight<=state.viewport,`toolbar escapes viewport at ${width}px`);
-   const widths=await ev("[...document.querySelectorAll('#rail button')].map(b=>b.getBoundingClientRect().width)");
+   assert(state.railBottom>=state.mainBottom-50,`canvas tools are in the slim bottom bar at ${width}px`);
+   if(width<=1280){assert(state.moreDisplay&&state.moreDisplay!=='none','secondary canvas tools are available through More');assert.equal(state.zoomInDisplay,'none','secondary zoom control moves into More at compact widths');assert.equal(state.crumbDisplay,'none','breadcrumb hides below 1400px');}
+   const widths=await ev("[...document.querySelectorAll('#rail button')].filter(b=>getComputedStyle(b).display!=='none').map(b=>b.getBoundingClientRect().width)");
    assert(widths.every(w=>w>=28),'toolbar buttons keep usable sizes');
    await ev("document.querySelector('#watch-flow').focus();document.querySelector('#watch-flow').scrollIntoView({block:'nearest',inline:'center'})");
    const pos=await ev("(()=>{const r=document.querySelector('#watch-flow').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
@@ -33,6 +35,14 @@ async function until(expression) { for (let i = 0; i < 80; i++) { if (await ev(e
    for(let i=1;i<bounds.length;i++)assert(bounds[i].x>=bounds[i-1].right-1,'toolbar controls never overlap');
    if(width===1400||width===480){const shot=await cdp('Page.captureScreenshot');fs.writeFileSync(path.join(os.tmpdir(),'relay-toolbar-'+width+'.png'),Buffer.from(shot.data,'base64'));}
  }
+ await cdp('Emulation.clearDeviceMetricsOverride');
+ await ev("openSettings()");
+ assert.equal(await ev("getComputedStyle(document.querySelector('#rail')).display"),'none','canvas toolbar is hidden on Settings');
+ await ev("activate(store.tabs.find(t=>t.kind==='group')?.id)");
+ await ev("if(document.querySelector('#side').hidden)document.querySelector('#tog').click()");
+ const side0=await ev("document.querySelector('#side').getBoundingClientRect().width"), grip=await ev("(()=>{const r=document.querySelector('#sgrip').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+80}})()");
+ await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y});await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:grip.x,y:grip.y,button:'left',clickCount:1});await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x+36,y:grip.y,button:'left',buttons:1});await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x+36,y:grip.y,button:'left',clickCount:1});
+ assert(await ev("document.querySelector('#side').getBoundingClientRect().width")>=side0+30,'sidebar resizes from its edge');
  console.log('Toolbar regression passed: no label overflow, readable controls and real Watch clicks at 1400/900/640/480px');
 })().then(()=>finish(0),e=>{console.error(e);finish(1)});
 function finish(code) {
