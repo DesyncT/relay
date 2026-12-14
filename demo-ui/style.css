@@ -877,3 +877,7 @@ dialog[open]::backdrop{animation:fade var(--t2) var(--ease)}
 /* No coloured pane borders at all: state lives in the header dot only */
 .pane,.pane:is(.busy,.waiting,.err,.paused,.sel,.focus,:focus-within,[data-state],[data-session-state]){border-color:var(--line)!important;outline:none!important}
 .pane:is(.busy,.waiting,.err,.paused,[data-state],[data-session-state]):not(.sel):not(.focus):not(:focus-within){box-shadow:none!important}
+/* Full screen: the canvas never scrolls, the open chat stays pinned; scrolling stays inside the chat log */
+#canvas.fs{overflow:hidden!important}
+#canvas.fs .pane.full{position:absolute}
+.pane .log{overscroll-behavior:contain}

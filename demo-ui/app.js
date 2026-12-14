@@ -2226,7 +2226,7 @@ let smoothT = 0; function smooth(fn, c = cv) { c.classList.add('anim'); clearTim
 function exitFull() { if (!fsId) return; (panes.get(fsId) || cards.get(fsId))?.root.classList.remove('full'); fsId = null; cv.classList.remove('fs', 'strip'); for (const p of panes.values()) p.root.style.removeProperty('--i'); updRail(); syncZoom(); }
 // full screen: the chosen chat fills the canvas, the group's other chats sit as clickable thumbnails on the right
 function stripFs() { let i = 0; for (const [id, p] of panes) id === fsId ? p.root.style.removeProperty('--i') : p.root.style.setProperty('--i', i++); cv.classList.toggle('strip', i > 0 && mg?.mode !== 'focus'); }
-function showFull(id) { const o = panes.get(id) || cards.get(id); if (!o) return; (panes.get(fsId) || cards.get(fsId))?.root.classList.remove('full'); fsId = sel = id; o.root.classList.add('full'); cv.classList.add('fs'); stripFs(); if (panes.has(id)) focusPane(id); updRail(); }
+function showFull(id) { const o = panes.get(id) || cards.get(id); if (!o) return; (panes.get(fsId) || cards.get(fsId))?.root.classList.remove('full'); fsId = sel = id; o.root.classList.add('full'); cv.classList.add('fs'); cv.scrollTop = 0; cv.scrollLeft = 0; stripFs(); if (panes.has(id)) focusPane(id); updRail(); }
 function toggleFull(id) { if (mg?.mode === 'focus') return; if (fsId && (!id || id === fsId)) return exitFull(); showFull(id || sel); }
 function stepFull(d) { const ids = [...panes.keys()], i = ids.indexOf(fsId); if (i >= 0 && ids.length > 1) showFull(ids[(i + d + ids.length) % ids.length]); }
 addEventListener('pointerdown', (e) => { if (!fsId) return; const t = e.target.closest?.('.pane'); if (t && !t.classList.contains('full') && cv.contains(t)) { e.preventDefault(); e.stopPropagation(); showFull(t.dataset.id); } }, true);
@@ -2245,6 +2245,7 @@ let stripScroll = 0;
 cv.addEventListener('wheel', (e) => {
   if (!mg || e.target.closest('#rail,#mini,#help')) return;
   if (cv.classList.contains('fs')) { // full screen: the wheel scrolls the open chat, never the canvas behind it
+    cv.scrollTop = 0; cv.scrollLeft = 0;
     const own = e.target.closest('.log,.code,textarea,.orows,.otx,.ofx,.pnl'), strip = e.target.closest('.pane:not(.full),.card:not(.full)');
     if (strip) { // the side column of other chats scrolls on its own
       e.preventDefault(); const n = cv.querySelectorAll('.pane:not(.full)').length, max = Math.max(0, n * 150 + 32 - cv.clientHeight);
